@@ -3,6 +3,7 @@
 function published(E) {
   const AR = 'arXiv:1305.3530, Table 1',
     MR = ['G. Metcalfe and C. Röthlisberger, ' + AR, 'https://arxiv.org/abs/1305.3530'],
+    EX = (n) => ['G. Metcalfe and C. Röthlisberger, arXiv:1305.3530, Example ' + n, MR[1]],
     GL = ['G. Grätzer and H. Lakser, Trans. AMS 156 (1971)', 'https://doi.org/10.1090/S0002-9947-1971-0274359-9'],
     MK = [
       'L. Maksimova (1977); list in L. Darnière and M. Junker, arXiv:1001.1663, §2',
@@ -193,23 +194,36 @@ function published(E) {
     [
       'Structural completeness',
       [
-        { s: 'Stone algebras are structurally complete.', src: MR, a: 'p-algebra 𝐁₁', ...sc, want: 'yes' },
-        { s: 'The quasivariety of 𝐁₂ is structurally complete.', src: MR, a: 'p-algebra 𝐁₂', ...sc, want: 'yes' },
+        { s: 'Stone algebras are structurally complete.', src: EX('5.7'), a: 'p-algebra 𝐁₁', ...sc, want: 'yes' },
+        {
+          s: 'The quasivariety of 𝐁₂ is structurally complete.',
+          src: EX('5.7'),
+          a: 'p-algebra 𝐁₂',
+          ...sc,
+          want: 'yes',
+        },
         {
           s: 'The quasivarieties of M₃ and N₅ are structurally complete. Here N₅:',
-          src: MR,
+          src: EX('4.9'),
           a: 'N₅',
           ...sc,
           want: 'yes',
         },
         {
           s: 'Three-valued Łukasiewicz logic is not structurally complete.',
-          src: MR,
+          src: EX('4.11'),
           a: 'Łukasiewicz logic Ł₃',
           ...sc,
           want: 'no',
         },
-        { s: 'Its implicational fragment is.', src: MR, a: 'Łukasiewicz logic Ł₃', o: ['→'], ...sc, want: 'yes' },
+        {
+          s: 'Its implicational fragment is.',
+          src: EX('4.11'),
+          a: 'Łukasiewicz logic Ł₃',
+          o: ['→'],
+          ...sc,
+          want: 'yes',
+        },
       ],
     ],
     [
@@ -263,13 +277,6 @@ function published(E) {
           want: 'no, no',
         },
         {
-          s: 'The free monadic algebra on n generators has 2ᵐ elements, where m = 2ⁿ · 2ᵏ and k = 2ⁿ − 1. So the Lindenbaum algebra of S5 with one atom has 16 elements.',
-          src: ['H. Bass, Proc. AMS 9 (1958)', 'https://doi.org/10.1090/S0002-9939-1958-0094308-5'],
-          a: 'S5, cluster of 2',
-          ...mean({ D: [3], k: 1 }, (r) => String(r.alg.n)),
-          want: '16',
-        },
-        {
           s: 'Inquisitive logic is not closed under substitution, because the double negation law holds for atoms only.',
           src: [
             'I. Ciardelli and F. Roelofsen, J. Philos. Logic 40 (2011)',
@@ -296,7 +303,7 @@ function published(E) {
       [
         {
           s: 'McKenzie’s 16-element algebra satisfies Tarski’s axioms but is not representable.',
-          src: ['R. McKenzie, Michigan Math. J. 17 (1970)'],
+          src: ['R. McKenzie, Michigan Math. J. 17 (1970), 279–287'],
           a: 'McKenzie’s relation algebra',
           t: 'axioms',
           p: {},

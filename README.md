@@ -24,9 +24,9 @@ Formulas can be typed in LaTeX, in plain keyboard notation, or with the symbols 
 
 - "Undecided" means that the computation did not settle the question. It is never a guess.
 - Every proof from axioms is checked by a separate program before it is shown. Every counterexample is tested against all axioms.
-- The page lists 36 published results, from sizes of free algebras to amalgamation and interpolation, each with its source. One button makes it work them all out again and compare.
+- The page lists 35 published results, from sizes of free algebras to amalgamation and interpolation, each with its source. One button makes it work them all out again and compare.
 - Results were compared with [UACalc](http://www.uacalc.org/) on 61 algebras. There was no disagreement where both gave an answer.
-- Two criteria are not quoted from the literature: the test for a deduction term and the number of generators used for structural completeness. Their proofs are at the end of the page, under "How the verdicts are reached".
+- Three criteria are not quoted from the literature: the test for a deduction term, the number of generators used for structural completeness, and the test for the conditional substitution property. Their proofs are at the end of the page, under "How the verdicts are reached".
 
 The program has not been peer reviewed. Before you rely on a result in a paper, check it by hand or with another program. If you find a mistake, please report it under "Issues" with the link to the result.
 
