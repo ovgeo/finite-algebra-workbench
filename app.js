@@ -3,7 +3,12 @@
   const E = engine(),
     Q = eqlogic(),
     $ = (i) => document.getElementById(i),
-    esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+    esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'),
+    escI = (s) =>
+      esc(s)
+        .replace(/Alg⊨/g, 'Alg<sub>⊨</sub>')
+        .replace(/Algₘ/g, 'Alg<sub>m</sub>')
+        .replace(/𝔄\^(\d+|\[k\])/gu, '𝔄<sup>$1</sup>');
   let lib = [],
     cur = 0,
     panel = 'table',
@@ -1395,7 +1400,7 @@
     '': ['this algebra', ['laws', 'primality', 'types', 'slaws', 'decomp']],
   };
   const tcard = (i) =>
-    `<button type="button" data-go="${i}"><b>${esc(TOOLS[i][0])}</b><span>${esc(TOOLS[i][1])}</span></button>`;
+    `<button type="button" data-go="${i}"><b>${esc(TOOLS[i][0])}</b><span>${escI(TOOLS[i][1])}</span></button>`;
   function drawSug() {
     const [w, l, lg] = SUG[sort(A())] || SUG[''];
     $('g-sug-h').textContent = 'Good questions for ' + w;
@@ -1569,8 +1574,8 @@
       : `<span class="tag ${v === null || v === 'na' ? 'q' : v ? '' : 'no'}">${l ? l + ' ' : ''}${v === 'na' ? 'not applicable' : v === null ? 'undecided' : v ? 'yes' : 'no'}</span>`;
   const rowH = (r, i, c) =>
     r.h
-      ? `<h4>${esc(r.h)}</h4>`
-      : `<details ${c.open && c.open.has(i) ? 'open' : ''} data-row="${i}"><summary><span>${esc(r.title)}</span>${tag(r.v)}</summary>${(r.lines || []).map((l) => `<p>${esc(l)}</p>`).join('')}${terms(r)}${btns(r, i)}</details>`;
+      ? `<h4>${escI(r.h)}</h4>`
+      : `<details ${c.open && c.open.has(i) ? 'open' : ''} data-row="${i}"><summary><span>${escI(r.title)}</span>${tag(r.v)}</summary>${(r.lines || []).map((l) => `<p>${escI(l)}</p>`).join('')}${terms(r)}${btns(r, i)}</details>`;
   const MK = [
     ['cep', 'CEP'],
     ['ap', 'AP'],
@@ -1596,8 +1601,8 @@
       res
         .map(
           (c) =>
-            `<article data-r="${c.id}"><header><h3>${esc(c.r ? c.r.title : c.title)} ${c.run ? '' : c.r ? (c.r.two ? tag(c.r.v, c.r.two[0]) + ' ' + tag(c.r.v2, c.r.two[1]) : tag(c.r.v)) : ''}</h3><span class="sm">${c.ctx ? esc(c.ctx) : '𝔄 = ' + esc(c.name)}</span>${c.run ? `<button data-x="stop">Stop</button>` : `${c.q ? `<button data-x="link" aria-expanded="${!!c.lk}">Link</button>` : ''}<button data-x="del" aria-label="Remove this result">Remove</button>`}</header>${c.lk ? lkH(c.lk) : ''}${c.run ? `<p class="prog" role="status">${esc(c.prog || 'Waiting…')}</p>` : ''}${c.err ? `<p>${esc(c.err)}</p>` : ''}` +
-            (c.r ? c.r.lines.map((l) => `<p>${esc(l)}</p>`).join('') : '') +
+            `<article data-r="${c.id}"><header><h3>${escI(c.r ? c.r.title : c.title)} ${c.run ? '' : c.r ? (c.r.two ? tag(c.r.v, c.r.two[0]) + ' ' + tag(c.r.v2, c.r.two[1]) : tag(c.r.v)) : ''}</h3><span class="sm">${c.ctx ? esc(c.ctx) : '𝔄 = ' + esc(c.name)}</span>${c.run ? `<button data-x="stop">Stop</button>` : `${c.q ? `<button data-x="link" aria-expanded="${!!c.lk}">Link</button>` : ''}<button data-x="del" aria-label="Remove this result">Remove</button>`}</header>${c.lk ? lkH(c.lk) : ''}${c.run ? `<p class="prog" role="status">${esc(c.prog || 'Waiting…')}</p>` : ''}${c.err ? `<p>${esc(c.err)}</p>` : ''}` +
+            (c.r ? c.r.lines.map((l) => `<p>${escI(l)}</p>`).join('') : '') +
             (c.r && c.r.vars && c.r.lat ? varsH(c) : '') +
             (c.rows ? `<div class="rows">${c.rows.map((r, i) => rowH(r, i, c)).join('')}</div>` : '') +
             (c.r ? terms(c.r) + proofH(c) + btns(c.r) + more(c.r) : '') +
@@ -3285,6 +3290,17 @@
       .replace(/\}_\{/g, '')
       .replace(/[A-Za-z]{2,}/g, (w, i, t) => (t[i - 1] === '\\' ? w : `\\mathrm{${w}}`));
   const texT = (s) =>
+    String(s)
+      .split(/(Alg⊨|𝔄\^\d+)/u)
+      .map((w) =>
+        w === 'Alg⊨'
+          ? 'Alg\\ensuremath{_{\\models}}'
+          : /^𝔄\^\d+$/u.test(w)
+            ? `\\ensuremath{\\mathfrak{A}^{${w.slice(3)}}}`
+            : texC(w),
+      )
+      .join('');
+  const texC = (s) =>
     [...String(s)]
       .map((c) =>
         TX[c]
