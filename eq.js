@@ -251,7 +251,11 @@ function eqlogic() {
     const { o, a } = t;
     if (!a.length) return o;
     if (a.length === 1) {
-      if (POST.includes(o)) return show(a[0], false) + o;
+      if (POST.includes(o)) {
+        const q = a[0],
+          s = show(q, false);
+        return (q.a && q.a.length === 1 && (PRE.includes(q.o) || q.o === 'neg' || q.o === '⁻¹') ? `(${s})` : s) + o;
+      }
       const u = o === 'neg' ? '−' : o;
       if (PRE.includes(u)) return u + show(a[0], false);
       return `${o}(${show(a[0])})`;

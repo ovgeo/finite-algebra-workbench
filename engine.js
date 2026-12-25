@@ -2,6 +2,8 @@
 // An algebra is {name, n, ops:[{name, ar, t}]}; t lists the values with the first argument most significant.
 // Everything lives in one function so that the page can also run it inside a worker.
 function engine() {
+  const lown = (n) => [...String(n)].map((d) => '₀₁₂₃₄₅₆₇₈₉'[d]).join(''),
+    an = (n, cap) => (cap ? 'A' : 'a') + (/^(8|11$|18$|11\d{3}$|18\d{3}$)/.test(String(n)) ? 'n ' : ' ') + n;
   let tick = () => {}; // progress callback, set by the worker
   class Cap extends Error {
     constructor(n, C, late) {
@@ -5208,7 +5210,7 @@ function engine() {
               ? 'V(𝔄) is not congruence distributive, so it may have others.'
               : 'Congruence distributivity is undecided at this limit, so there may be others.',
         ],
-        algs: S.map((D, i) => ({ ...strip(D), name: `${A.name} SI${i + 1}` })),
+        algs: S.map((D, i) => ({ ...strip(D), name: `${A.name} SI${lown(i + 1)}` })),
       };
     },
     vcep(A, { cap }) {
@@ -5537,7 +5539,7 @@ function engine() {
         return {
           v: false,
           r,
-          why: `A ${r.C.n}-element member of V(𝔄) has the proper subalgebra ${setL(r.C, r.M)}, and no two homomorphisms into V(𝔄) that agree on it differ. So this inclusion is an epimorphism that is not onto.`,
+          why: `${an(r.C.n, 1)}-element member of V(𝔄) has the proper subalgebra ${setL(r.C, r.M)}, and no two homomorphisms into V(𝔄) that agree on it differ. So this inclusion is an epimorphism that is not onto.`,
         };
       if (ar)
         return {
@@ -6238,7 +6240,7 @@ function engine() {
         v: 'na',
         title,
         lines: [
-          'This reads the operations by name. It needs c₀, c₁, … and d₀₁, … for a cylindric algebra, or ;, conv and Id for a relation algebra.',
+          'This reads the operations by name. It needs c₀, c₁, … and d₀₁, … for a cylindric algebra, or Id, ; and conv for a relation algebra.',
         ],
       };
     if (!B)
@@ -8201,7 +8203,7 @@ function engine() {
       S ? true : null,
       S ? `${S.length} up to isomorphism, with ${S.map((D) => D.n).join(', ')} elements, all in HS(𝔄).` : na,
       'BS IV 6.10',
-      S ? { algs: S.map((D, i) => ({ ...strip(D), name: `${A.name} SI${i + 1}` })) } : {},
+      S ? { algs: S.map((D, i) => ({ ...strip(D), name: `${A.name} SI${lown(i + 1)}` })) } : {},
     );
     const ns = S ? S.find((D) => !isSimple(D)) : hsBad;
     const ss = ns ? false : S ? true : null;
@@ -8209,7 +8211,7 @@ function engine() {
       'Semisimple',
       ss,
       ns
-        ? `A ${ns.n}-element subdirectly irreducible member is not simple.`
+        ? `${an(ns.n, 1)}-element subdirectly irreducible member is not simple.`
         : S
           ? 'Every subdirectly irreducible member is simple.'
           : na,
@@ -8239,7 +8241,7 @@ function engine() {
       const b = S.find((D) => subs(D).some((s) => s.length > 1 && !isSimple(s.length === D.n ? D : subAlg(D, s))));
       dv = !b;
       vw = b
-        ? `A ${b.n}-element subdirectly irreducible member has a subalgebra that is not simple.`
+        ? `${an(b.n, 1)}-element subdirectly irreducible member has a subalgebra that is not simple.`
         : 'V(𝔄) is arithmetical and its subdirectly irreducible members are hereditarily simple. This is the argument of BS IV 10.7 for finitely many algebras.';
     }
     add('Discriminator variety', dv, vw, 'BS IV§9–10; UAL 2.7.2');
@@ -8350,7 +8352,7 @@ function engine() {
       const D = siv(A).find((D) => D.n < A.n);
       if (D && RUN.inV(D, { B: { ...strip(A), name: '𝔄' }, cap: Math.min(cap, 5000) }).v === false) {
         mn = false;
-        mw = `A ${D.n}-element member of HS(𝔄) generates a smaller nontrivial variety.`;
+        mw = `${an(D.n, 1)}-element member of HS(𝔄) generates a smaller nontrivial variety.`;
       }
     }
     add('Minimal (equationally complete)', mn, mw, 'BS II§14');
@@ -8420,7 +8422,7 @@ function engine() {
             v: null,
             title,
             lines: [`More than 260 subvarieties, from ${N} subdirectly irreducible members.`],
-            algs: S.map((D, i) => ({ ...strip(D), name: `SI${i + 1}` })),
+            algs: S.map((D, i) => ({ ...strip(D), name: `SI${lown(i + 1)}` })),
           };
       }
     // close under union until stable
@@ -8447,7 +8449,7 @@ function engine() {
       tick(ix);
       if (!K.length) return { gen: 'trivial', cep: true, ap: true, es: true, sap: true, ss: true };
       const o = {
-        gen: top.map((i) => 'SI' + (i + 1)).join(', '),
+        gen: top.map((i) => 'SI' + lown(i + 1)).join(', '),
         ss: K.every(isSimple),
         cep: null,
         ap: null,
@@ -8470,7 +8472,7 @@ function engine() {
       ],
       lat: { N: la.N, up: la.up, rank: la.rank, names: info.map((o, i) => String(i + 1)) },
       vars: info,
-      algs: S.map((D, i) => ({ ...strip(D), name: `SI${i + 1}` })),
+      algs: S.map((D, i) => ({ ...strip(D), name: `SI${lown(i + 1)}` })),
     };
   };
   const popc = (x) => {
@@ -8900,7 +8902,7 @@ function engine() {
         const f = esFail(K);
         if (f) {
           r = false;
-          w = `SP(𝔄) contains a ${f.C.n}-element algebra with the proper epic subalgebra ${setL(f.C, f.M)}: its elements determine the rest, but no terms express how.`;
+          w = `SP(𝔄) contains ${an(f.C.n)}-element algebra with the proper epic subalgebra ${setL(f.C, f.M)}: its elements determine the rest, but no terms express how.`;
           x = { algs: [{ ...strip(f.C), name: 'Beth counterexample' }] };
         } else if (majv(A, cap)) {
           r = true;

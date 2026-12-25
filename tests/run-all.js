@@ -9,6 +9,7 @@ const tests = [
   'examples.js',
   'notation.js',
   'boolean-search.js',
+  'typesetting.js',
   'links.js',
 ];
 let failed = 0;

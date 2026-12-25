@@ -3,12 +3,9 @@
   const E = engine(),
     Q = eqlogic(),
     $ = (i) => document.getElementById(i),
-    esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';'),
-    escI = (s) =>
-      esc(s)
-        .replace(/Alg⊨/g, 'Alg<sub>⊨</sub>')
-        .replace(/Algₘ/g, 'Alg<sub>m</sub>')
-        .replace(/𝔄\^(\d+|\[k\])/gu, '𝔄<sup>$1</sup>');
+    esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  const { math } = NOTATION;
+  NOTATION.watch(document.getElementById('v-any'));
   let lib = [],
     cur = 0,
     panel = 'table',
@@ -224,6 +221,17 @@
   let second = null,
     vf = { b: null, c: null, s: 0, q: 0, S: [], Q: [] };
   function drawAll() {
+    math.words = new Set(
+      lib
+        .flatMap((B) => (B.labels || []).flatMap((l) => l.match(/[a-ză]{2,}/g) || []))
+        .filter(
+          (w) =>
+            w.length < 6 &&
+            !/^(am|an|as|at|be|by|do|go|he|if|in|is|it|me|my|no|of|on|or|so|to|up|us|we|all|and|any|are|for|has|its|not|one|the|two|was|with|then|that|this|from|into|both|each|more|less|term|terms|maps|sets|block|class|chain|every|least|right|left|side)$/.test(
+              w,
+            ),
+        ),
+    );
     $('g-lib').innerHTML = opts(cur);
     $('g-del').disabled = lib.length < 2;
     $('g-undo').disabled = !undo.length;
@@ -1400,7 +1408,7 @@
     '': ['this algebra', ['laws', 'primality', 'types', 'slaws', 'decomp']],
   };
   const tcard = (i) =>
-    `<button type="button" data-go="${i}"><b>${esc(TOOLS[i][0])}</b><span>${escI(TOOLS[i][1])}</span></button>`;
+    `<button type="button" data-go="${i}"><b>${esc(TOOLS[i][0])}</b><span>${esc(TOOLS[i][1])}</span></button>`;
   function drawSug() {
     const [w, l, lg] = SUG[sort(A())] || SUG[''];
     $('g-sug-h').textContent = 'Good questions for ' + w;
@@ -1574,8 +1582,8 @@
       : `<span class="tag ${v === null || v === 'na' ? 'q' : v ? '' : 'no'}">${l ? l + ' ' : ''}${v === 'na' ? 'not applicable' : v === null ? 'undecided' : v ? 'yes' : 'no'}</span>`;
   const rowH = (r, i, c) =>
     r.h
-      ? `<h4>${escI(r.h)}</h4>`
-      : `<details ${c.open && c.open.has(i) ? 'open' : ''} data-row="${i}"><summary><span>${escI(r.title)}</span>${tag(r.v)}</summary>${(r.lines || []).map((l) => `<p>${escI(l)}</p>`).join('')}${terms(r)}${btns(r, i)}</details>`;
+      ? `<h4>${esc(r.h)}</h4>`
+      : `<details ${c.open && c.open.has(i) ? 'open' : ''} data-row="${i}"><summary><span>${esc(r.title)}</span>${tag(r.v)}</summary>${(r.lines || []).map((l) => `<p>${esc(l)}</p>`).join('')}${terms(r)}${btns(r, i)}</details>`;
   const MK = [
     ['cep', 'CEP'],
     ['ap', 'AP'],
@@ -1601,8 +1609,8 @@
       res
         .map(
           (c) =>
-            `<article data-r="${c.id}"><header><h3>${escI(c.r ? c.r.title : c.title)} ${c.run ? '' : c.r ? (c.r.two ? tag(c.r.v, c.r.two[0]) + ' ' + tag(c.r.v2, c.r.two[1]) : tag(c.r.v)) : ''}</h3><span class="sm">${c.ctx ? esc(c.ctx) : '𝔄 = ' + esc(c.name)}</span>${c.run ? `<button data-x="stop">Stop</button>` : `${c.q ? `<button data-x="link" aria-expanded="${!!c.lk}">Link</button>` : ''}<button data-x="del" aria-label="Remove this result">Remove</button>`}</header>${c.lk ? lkH(c.lk) : ''}${c.run ? `<p class="prog" role="status">${esc(c.prog || 'Waiting…')}</p>` : ''}${c.err ? `<p>${esc(c.err)}</p>` : ''}` +
-            (c.r ? c.r.lines.map((l) => `<p>${escI(l)}</p>`).join('') : '') +
+            `<article data-r="${c.id}"><header><h3>${esc(c.r ? c.r.title : c.title)} ${c.run ? '' : c.r ? (c.r.two ? tag(c.r.v, c.r.two[0]) + ' ' + tag(c.r.v2, c.r.two[1]) : tag(c.r.v)) : ''}</h3><span class="sm">${c.ctx ? esc(c.ctx) : '𝔄 = ' + esc(c.name)}</span>${c.run ? `<button data-x="stop">Stop</button>` : `${c.q ? `<button data-x="link" aria-expanded="${!!c.lk}">Link</button>` : ''}<button data-x="del" aria-label="Remove this result">Remove</button>`}</header>${c.lk ? lkH(c.lk) : ''}${c.run ? `<p class="prog" role="status">${esc(c.prog || 'Waiting…')}</p>` : ''}${c.err ? `<p>${esc(c.err)}</p>` : ''}` +
+            (c.r ? c.r.lines.map((l) => `<p>${esc(l)}</p>`).join('') : '') +
             (c.r && c.r.vars && c.r.lat ? varsH(c) : '') +
             (c.rows ? `<div class="rows">${c.rows.map((r, i) => rowH(r, i, c)).join('')}</div>` : '') +
             (c.r ? terms(c.r) + proofH(c) + btns(c.r) + more(c.r) : '') +
@@ -3269,59 +3277,69 @@
     ₖ: '_{k}',
     ᵏ: '^{k}',
   };
-  const subs = '₀₁₂₃₄₅₆₇₈₉',
-    sups = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-  const texM = (s) =>
-    [...String(s)]
-      .map((c) =>
-        TX[c]
-          ? TX[c] + (/[a-zA-Z]$/.test(TX[c]) ? ' ' : '')
-          : subs.includes(c)
-            ? `_{${subs.indexOf(c)}}`
-            : sups.includes(c)
-              ? `^{${sups.indexOf(c)}}`
-              : /[{}#%&$_]/.test(c)
-                ? '\\' + c
-                : c === '~'
-                  ? '\\sim '
-                  : c,
-      )
-      .join('')
-      .replace(/\}_\{/g, '')
-      .replace(/[A-Za-z]{2,}/g, (w, i, t) => (t[i - 1] === '\\' ? w : `\\mathrm{${w}}`));
-  const texT = (s) =>
-    String(s)
-      .split(/(Alg⊨|𝔄\^\d+)/u)
-      .map((w) =>
-        w === 'Alg⊨'
-          ? 'Alg\\ensuremath{_{\\models}}'
-          : /^𝔄\^\d+$/u.test(w)
-            ? `\\ensuremath{\\mathfrak{A}^{${w.slice(3)}}}`
-            : texC(w),
-      )
-      .join('');
   const texC = (s) =>
     [...String(s)]
       .map((c) =>
         TX[c]
           ? `\\ensuremath{${TX[c]}}`
-          : subs.includes(c)
-            ? `\\ensuremath{_{${subs.indexOf(c)}}}`
-            : sups.includes(c)
-              ? `\\ensuremath{^{${sups.indexOf(c)}}}`
-              : /[{}#%&$_]/.test(c)
-                ? '\\' + c
-                : c === '~'
-                  ? '\\textasciitilde{}'
-                  : c === '^'
-                    ? '\\textasciicircum{}'
-                    : c === '\\'
-                      ? '\\textbackslash{}'
-                      : /[‘’]/.test(c)
-                        ? "'"
-                        : c,
+          : /[{}#%&$_]/.test(c)
+            ? '\\' + c
+            : c === '~'
+              ? '\\textasciitilde{}'
+              : c === '^'
+                ? '\\textasciicircum{}'
+                : c === '\\'
+                  ? '\\textbackslash{}'
+                  : /[‘’]/.test(c)
+                    ? "'"
+                    : c,
       )
       .join('');
+  const texS = (v) =>
+      [...v]
+        .map((c) => (c === '−' ? '-' : TX[c] ? TX[c] + (/[a-zA-Z]$/.test(TX[c]) ? ' ' : '') : c))
+        .join('')
+        .trim(),
+    texI = ([k, v]) =>
+      k === 'v'
+        ? texS(v)
+        : `${k === 'd' ? '_' : '^'}{${/^[a-z]$/.test(v) && /[ms]/.test(v) && k === 'd' ? `\\mathrm{${v}}` : texS(v)}}`;
+  const texM = (s) =>
+    math(s, true)
+      .map((x) =>
+        x[0] !== 't' && x[0] !== 'c' && x[0] !== 'o'
+          ? texI(x) + (x[0] === 'v' && /\\[a-z]+$/.test(texI(x)) ? ' ' : '')
+          : [...x[1]]
+              .map((c) =>
+                TX[c]
+                  ? TX[c] + (/[a-zA-Z]$/.test(TX[c]) ? ' ' : '')
+                  : /[{}#%&$_]/.test(c)
+                    ? '\\' + c
+                    : c === '~'
+                      ? '\\sim '
+                      : c,
+              )
+              .join('')
+              .replace(/[A-Za-z]{2,}/g, (w, i, t) => (t[i - 1] === '\\' ? w : `\\mathrm{${w}}`)),
+      )
+      .join('');
+  const texT = (s) => {
+    const T = math(s);
+    let o = '',
+      m = '';
+    const end = () => {
+      if (m) o += `\\ensuremath{${m}}`;
+      m = '';
+    };
+    for (const x of T) {
+      if ('tco'.includes(x[0])) {
+        end();
+        o += texC(x[1]);
+      } else m += texI(x);
+    }
+    end();
+    return o;
+  };
   const TEX = {
     tables() {
       const B = A(),

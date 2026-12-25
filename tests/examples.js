@@ -1,4 +1,4 @@
-// The ninety-four examples against their axioms and against amalgamation results from the literature.
+// The examples against their axioms and against amalgamation results from the literature.
 const E = require('../engine.js')();
 const X = {};
 for (const l of Object.values(E.EXL)) for (const [k, , , f] of l) X[k] = f();

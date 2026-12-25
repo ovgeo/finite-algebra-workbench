@@ -41,6 +41,7 @@ node tests/run-all.js
 | --- | --- |
 | `engine.js` | algebras, congruences, terms, varieties, logic, examples |
 | `eq.js` | prover, proof checker, finite counterexamples, generators and relations |
+| `math.js` | notation: letters, indices and powers in the page and in the LaTeX export |
 | `core.js` | fast decisions for Boolean algebras with one unary operation |
 | `link.js` | links to results |
 | `app.js`, `index.html` | the page |
@@ -58,4 +59,4 @@ The list of computations follows R. Freese, E. Kiss and M. Valeriote, *Universal
 
 İhsan Övge Öztürk. The program was written with Claude, an AI model by Anthropic.
 
-The code is under the [MIT License](LICENSE). The font Hanken Grotesk in `fonts/` is under the [SIL Open Font License](fonts/OFL.txt).
+The code is under the [MIT License](LICENSE). The fonts in `fonts/`, Hanken Grotesk and a part of Noto Sans Math, are under the [SIL Open Font License](fonts/OFL.txt).
