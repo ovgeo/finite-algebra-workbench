@@ -251,4 +251,47 @@ for (const [k, s] of [
     console.log('message for', s, '→', m);
   }
 }
+// an operation on a Boolean algebra given value by value
+{
+  const go = (at, s) => {
+      try {
+        const X = E.fromAtoms('t', at, s);
+        return X.ops
+          .slice(5)
+          .map((o) => o.name + '/' + o.ar + ' ' + [...o.t].map((v) => X.labels[v]).join(' '))
+          .join(' | ');
+      } catch (e) {
+        return 'ERR';
+      }
+    },
+    is = (at, s, w) => {
+      n++;
+      const g = go(at, s);
+      if (g !== w) {
+        bad++;
+        console.log('BAD values', s, '→', g, 'expected', w);
+      }
+    };
+  is('ab', 'f(0) = 0\nf(a) = b\nf(b) = 1\nf(1) = 1', 'f/1 0 b 1 1');
+  is('ab', 'f(a) = b', 'f/1 0 b 0 0');
+  is('ab', 'f(a) = b, f(b) = a∨b; f(1)=0', 'f/1 0 b 1 0');
+  is('ab', 'f = 0 b a 1', 'f/1 0 b a 1');
+  is('ab', 'f(a,b) = 1', 'f/2 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0');
+  is('ab', 'f(x) = b', 'f/1 b b b b');
+  is('abc', 'f(ab) = c', 'f/1 0 0 0 c 0 0 0 0');
+  is('ab', '◇: a→, b→b\nf(a∨b) = a\nd01 = a', '◇/1 0 0 b b | f/1 0 0 0 a | d₀₁/0 a');
+  for (const s of ['f(a) = b\nf(a) = a', 'f(a) = b\nf(a,b) = a', 'f(x) = c', 'f(a) = ', 'f() = a', 'f(a) = b\nf: a→b'])
+    is('ab', s, 'ERR');
+  // all 256 unary functions on 4 elements come out as written
+  const V = ['0', 'a', 'b', 'ab'];
+  for (let c = 0; c < 256; c++) {
+    const t = [c & 3, (c >> 2) & 3, (c >> 4) & 3, c >> 6];
+    n++;
+    const X = E.fromAtoms('t', 'ab', V.map((x, i) => `f(${x}) = ${V[t[i]]}`).join('\n')).ops[5].t;
+    if (t.some((v, i) => X[i] !== v)) {
+      bad++;
+      console.log('BAD function', t);
+    }
+  }
+}
 console.log('checks', n, 'bad', bad);

@@ -237,6 +237,19 @@
     $('g-undo').disabled = !undo.length;
     if (second === null || second >= lib.length) second = lib.length > 1 ? (cur ? 0 : 1) : 0;
     $('g-second').innerHTML = opts(second);
+    {
+      const s = $('m-b'),
+        o = s.value,
+        ok = lib.map((_, i) => i).filter((i) => E.similar(A(), lib[i])),
+        v = o !== '' && ok.includes(+o) ? +o : cur;
+      s.innerHTML = ok
+        .sort((x, y) => (y === cur) - (x === cur) || x - y)
+        .map(
+          (i) =>
+            `<option value="${i}" ${i === v ? 'selected' : ''}>${i === cur ? '𝔄 itself, ' : ''}${esc(lib[i].name)} (${lib[i].n})</option>`,
+        )
+        .join('');
+    }
     drawPanel();
     drawInfo();
     drawV();
@@ -1338,12 +1351,27 @@
     ],
     [
       'Algebra from atoms',
-      'Cylindric, relation and other Boolean algebras with operators from their atoms.',
-      'kripke frame atom structure new',
+      'Boolean algebras with any functions or operators, from their atoms.',
+      'boolean function additive monotone cylindric relation kripke frame atom structure new',
       () => {
         form('new')();
         setMode('a');
       },
+    ],
+    [
+      'Algebras from axioms',
+      'Finds the algebras of a given size that satisfy your axioms.',
+      'define axiomatize model theory equations new create',
+      () => {
+        form('new')();
+        setMode('y');
+      },
+    ],
+    [
+      'Define a homomorphism',
+      'Extends values on some elements to a homomorphism, or shows why there is none.',
+      'map morphism embedding isomorphism kernel image extend',
+      go('s-hom', 'm-v'),
     ],
     [
       'Algebra from relations',
@@ -1993,17 +2021,64 @@
     m.textContent = '';
     runTask('subpower', 'Subpower', { gens: g, target: t, cap: cap() });
   };
+  // an element by its label, however its index is written (p1, p_1, p₁), or by its number
+  const plainL = (s) => s.replace(/[₀-₉]/g, (c) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(c)).replace(/[\s_]/g, ''),
+    elOf = (B, t, nm = '𝔄') => {
+      t = t.trim();
+      const l = B.labels || [];
+      let i = l.indexOf(t);
+      if (i < 0) {
+        const p = plainL(E.detex(t)),
+          h = l.map((x, k) => (plainL(x) === p ? k : -1)).filter((k) => k >= 0);
+        if (h.length === 1) i = h[0];
+      }
+      if (i >= 0) return i;
+      if (/^\d+$/.test(t) && +t < B.n) return +t;
+      throw new Error(`${t || 'An empty entry'} is not an element of ${nm}.`);
+    };
+  const split = (s) => {
+    const r = [];
+    let d = 0,
+      c = '';
+    for (const x of s) {
+      if (/[({\[⟨]/.test(x)) d++;
+      if (/[)}\]⟩]/.test(x)) d--;
+      if (/[,;\n]/.test(x) && d <= 0) {
+        r.push(c);
+        c = '';
+        d = 0;
+      } else c += x;
+    }
+    r.push(c);
+    return r.map((x) => x.trim()).filter(Boolean);
+  };
+  $('m-form').onsubmit = (e) => {
+    e.preventDefault();
+    const m = $('m-msg');
+    try {
+      const B = A(),
+        D = lib[+$('m-b').value] || B,
+        vals = split(
+          E.detex($('m-v').value.replace(/\\[{}]/g, (c) => (c === '\\{' ? '⦃' : '⦄')))
+            .replace(/⦃/g, '{')
+            .replace(/⦄/g, '}'),
+        ).map((s) => {
+          const q = /^[^\s(=↦→]+\s*\((.*)\)\s*=\s*(.+)$/.exec(s) || /^(.+?)\s*(?:↦|→|\|?->)\s*(.+)$/.exec(s);
+          if (!q) throw new Error(`Write values as h(a) = b or a ↦ b, not “${s}”.`);
+          return [elOf(B, q[1]), elOf(D, q[2], D === B ? '𝔄' : D.name)];
+        });
+      if (!vals.length) throw new Error('Give at least one value.');
+      m.textContent = '';
+      runTask('hom', 'Homomorphism', { B: pure(D), vals });
+    } catch (x) {
+      m.textContent = x.message;
+    }
+  };
   $('ge-form').onsubmit = (e) => {
     e.preventDefault();
     const B = A(),
       m = $('ge-msg'),
-      el = (t) => {
-        t = t.trim();
-        const i = B.labels ? B.labels.indexOf(t) : -1;
-        if (i >= 0) return i;
-        if (/^\d+$/.test(t) && +t < B.n) return +t;
-        throw new Error(`${t || 'An empty entry'} is not an element of 𝔄.`);
-      };
+      el = (t) => elOf(B, t);
     const prs = (s) =>
       [...s.matchAll(/\(([^()]*)\)/g)].map((x) => {
         const v = x[1].split(',');
@@ -2120,142 +2195,6 @@
     }
   };
 
-  /* ---------- formulas for new operations ---------- */
-  function formula(src) {
-    let i = 0;
-    const ws = () => {
-        while (/\s/.test(src[i] || '')) i++;
-      },
-      is = (s) => {
-        ws();
-        if (src.startsWith(s, i)) {
-          i += s.length;
-          return true;
-        }
-        return false;
-      },
-      need = (s) => {
-        if (!is(s)) throw new Error(`Expected “${s}” in the formula.`);
-      };
-    const tern = () => {
-        const c = cmp();
-        if (is('?')) {
-          const a = tern();
-          need(':');
-          const b = tern();
-          return (e) => (c(e) ? a(e) : b(e));
-        }
-        return c;
-      },
-      cmp = () => {
-        let a = sum();
-        for (const [s, f] of [
-          ['<=', (x, y) => x <= y],
-          ['>=', (x, y) => x >= y],
-          ['==', (x, y) => x === y],
-          ['=', (x, y) => x === y],
-          ['!=', (x, y) => x !== y],
-          ['<', (x, y) => x < y],
-          ['>', (x, y) => x > y],
-        ])
-          if (is(s)) {
-            const l = a,
-              b = sum();
-            return (e) => +f(l(e), b(e));
-          }
-        return a;
-      },
-      sum = () => {
-        let a = mul();
-        for (;;) {
-          const l = a;
-          if (is('+')) {
-            const b = mul();
-            a = (e) => l(e) + b(e);
-          } else if (is('-')) {
-            const b = mul();
-            a = (e) => l(e) - b(e);
-          } else return a;
-        }
-      },
-      mul = () => {
-        let a = un();
-        for (;;) {
-          const l = a;
-          if (is('*')) {
-            const b = un();
-            a = (e) => l(e) * b(e);
-          } else if (is('%')) {
-            const b = un();
-            a = (e) => {
-              const m = b(e);
-              return ((l(e) % m) + m) % m;
-            };
-          } else return a;
-        }
-      },
-      un = () => {
-        if (is('-')) {
-          const a = un();
-          return (e) => -a(e);
-        }
-        if (is('(')) {
-          const a = tern();
-          need(')');
-          return a;
-        }
-        ws();
-        const m = /^(min|max|abs)\b/.exec(src.slice(i));
-        if (m) {
-          i += 3;
-          need('(');
-          const l = [tern()];
-          while (is(',')) l.push(tern());
-          need(')');
-          const f = Math[m[1]];
-          return (e) => f(...l.map((a) => a(e)));
-        }
-        const d = /^\d+/.exec(src.slice(i));
-        if (d) {
-          i += d[0].length;
-          return () => +d[0];
-        }
-        const v = /^[nxyzuvw]/.exec(src.slice(i));
-        if (v) {
-          i++;
-          return (e) => e[v[0]];
-        }
-        throw new Error(`Cannot read “${src.slice(i, i + 6) || 'the end'}” in the formula.`);
-      };
-    const f = tern();
-    ws();
-    if (i < src.length) throw new Error(`Cannot read “${src.slice(i, i + 6)}” in the formula.`);
-    return f;
-  }
-  function newOp(n, line) {
-    const m = /^\s*(\S+?)\s*\/\s*(\d)\s*(?:[:=]\s*(.+))?$/.exec(line);
-    if (!m) throw new Error(`Write each operation as name/arity, then a formula if you like: ${line}`);
-    const ar = +m[2];
-    if (n ** ar > 3e5) throw new Error('That table would be too large.');
-    const f = m[3] ? formula(m[3]) : null,
-      t = [];
-    for (let i = 0; i < n ** ar; i++) {
-      const a = [];
-      let r = i;
-      for (let j = 0; j < ar; j++) {
-        a.unshift(r % n);
-        r = (r / n) | 0;
-      }
-      const e = { n };
-      'xyzuvw'.split('').forEach((c, j) => (e[c] = a[j] ?? 0));
-      const v = f ? f(e) : ar ? a[0] : 0;
-      if (!Number.isInteger(v) || v < 0 || v >= n)
-        throw new Error(`${m[1]}(${a.join(',')}) comes out as ${v}, which is not an element from 0 to ${n - 1}.`);
-      t.push(v);
-    }
-    return { name: m[1], ar, t };
-  }
-
   /* ---------- toolbar ---------- */
   const forms = ['new', 'open', 'ex', 'save', 'tex'];
   const show = (f) => {
@@ -2335,12 +2274,8 @@
     try {
       const n = +$('n-n').value;
       if (!(n >= 1 && n <= 200)) throw new Error('Choose a size from 1 to 200.');
-      const ops = $('n-ops')
-        .value.split('\n')
-        .filter((l) => l.trim())
-        .map((l) => newOp(n, l));
+      const ops = E.tableOps(n, $('n-ops').value);
       if (!ops.length) throw new Error('Add at least one operation.');
-      if (new Set(ops.map((o) => o.name)).size < ops.length) throw new Error('Two operations have the same name.');
       open({ name: $('n-name').value.trim() || 'untitled', n, ops });
       $('n-msg').textContent = '';
       show();
@@ -2349,6 +2284,7 @@
     }
   };
   const FA = {
+    'Boolean algebra with f': ['ab', 'f(0) = 0\nf(a) = b\nf(b) = 1\nf(1) = 1'],
     'Cylindric, n = 2': ['abcd', 'c0: ac|bd\nc1: ab|cd\nd01 = ad'],
     'Cylindric, not representable': ['eabcf', 'c0: ec|abf\nc1: eab|cf\nd01 = ef'],
     'Cylindric, n = 3 (equality patterns)': [
@@ -2366,7 +2302,7 @@
   let nmode = 'n';
   const setMode = (m) => {
     nmode = m;
-    for (const k of ['n', 'a', 'r']) $(k + '-form').hidden = k !== m;
+    for (const k of ['n', 'a', 'r', 'y']) $(k + '-form').hidden = k !== m;
     for (const b of $('n-mode').children) b.setAttribute('aria-pressed', b.dataset.m === m);
   };
   setMode('n');
@@ -2398,6 +2334,53 @@
     } catch (x) {
       m.textContent = x.message;
     }
+  };
+  /* algebras from axioms: the axioms are handed to the search */
+  $('y-pre').innerHTML =
+    '<option value="">Your own axioms</option>' +
+    Object.keys(Q.THEORY)
+      .map((k) => `<option>${k}</option>`)
+      .join('');
+  $('y-n').innerHTML = [2, 3, 4, 5, 6, 7, 8].map((k) => `<option ${k === 4 ? 'selected' : ''}>${k}</option>`).join('');
+  $('y-pre').onchange = (e) => {
+    const T = Q.THEORY[e.target.value];
+    if (T) $('y-ax').value = T[0];
+  };
+  $('y-ax').oninput = () => {
+    $('y-pre').value = '';
+  };
+  $('y-form').onsubmit = (e) => {
+    e.preventDefault();
+    const m = $('y-msg');
+    try {
+      const ax = $('y-ax').value;
+      if (!ax.trim()) throw new Error('Write at least one axiom.');
+      const S = Q.parse(E.detex(ax), null).sig;
+      if (!S.size) throw new Error('The axioms contain no operation.');
+      const ops = [...S].map(([o, n]) => `${o === '⁻¹' ? 'inv' : o}/${n}`);
+      if ([...S.values()].some((k) => k > 3)) throw new Error('The search takes operations with at most 3 arguments.');
+      m.textContent = '';
+      show();
+      $('s-pre').value = '';
+      drawP(+$('y-n').value);
+      $('s-ops').value = ops.join(', ');
+      $('s-eq').value = ax;
+      $('s-idem').checked = $('s-comm').checked = false;
+      sc = {};
+      fillS();
+      $('s-stop').value = '100';
+      reveal('s-search');
+      runS();
+      $('s-run').scrollIntoView({ block: 'start' });
+    } catch (x) {
+      m.textContent = x.message;
+    }
+  };
+  $('y-gen').onclick = () => {
+    $('h-pre').value = '';
+    if ($('y-ax').value.trim()) $('h-ax').value = $('y-ax').value;
+    show();
+    go('s-theory', 'h-rel')();
   };
   const kindR = () => {
     const r = $('r-k').value === 'rel';
@@ -3120,8 +3103,10 @@
       scrollTo({ top: 0 });
     }
   };
-  $('s-run').onclick = () => {
-    const m = $('s-stat');
+  let runNo = 0;
+  const runS = () => {
+    const m = $('s-stat'),
+      my = ++runNo;
     hunt.stop();
     let p;
     try {
@@ -3206,20 +3191,25 @@
         (d.found > hitsA.length ? ` The first ${hitsA.length} are listed.` : '');
     };
     hunt
-      .ask('search', null, p, null, say)
+      .ask('search', null, p, null, (d) => {
+        if (my === runNo) say(d);
+      })
       .then(
         () => {},
         (x) => {
+          if (my !== runNo) return;
           if (x.message === 'stopped') m.textContent += ' Stopped.';
           else m.textContent = x.message;
         },
       )
       .then(() => {
+        if (my !== runNo) return;
         $('s-run').disabled = false;
         $('s-halt').disabled = true;
         WB.snap();
       });
   };
+  $('s-run').onclick = runS;
   $('s-halt').onclick = () => hunt.stop();
 
   /* ---------- LaTeX ---------- */
@@ -3619,7 +3609,7 @@
     ss: ['s-pre', 's-n', 's-ops', 's-kind', 's-eq', 's-stop']
       .map((i) => $(i).value)
       .concat([$('s-idem').checked, $('s-comm').checked]),
-    mg: 1,
+    mg: 2,
     lib: lib.filter((B) => cells(B) <= 60000),
     v: 4,
     cur,
@@ -3703,7 +3693,7 @@
         sc = { ap: 'n' };
       }
       // an algebra saved in the former tab for Boolean algebras joins the list
-      if (!(d && d.mg))
+      if (!(d && d.mg > 1))
         try {
           const o = JSON.parse(localStorage.getItem('bawb1')),
             n = o && o.A && o.A.n;
@@ -3713,7 +3703,7 @@
               B = pure(E.fromAtoms('Boolean algebra with f', at, 'f = ' + o.A.f.map(nm).join(' ')));
             const k = JSON.stringify(B.ops.map((o) => [o.ar, o.t]));
             if (
-              ![...lib, ...E.EXL.Modal.map((x) => x[3]())].some(
+              ![...lib, ...E.EXL['Boolean and modal'].map((x) => x[3]())].some(
                 (X) => JSON.stringify(X.ops.map((o) => [o.ar, Array.from(o.t)])) === k,
               )
             ) {

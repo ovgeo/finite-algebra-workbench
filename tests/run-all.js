@@ -9,6 +9,9 @@ const tests = [
   'examples.js',
   'notation.js',
   'boolean-search.js',
+  'functions.js',
+  'tables.js',
+  'monotone.js',
   'typesetting.js',
   'links.js',
 ];

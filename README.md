@@ -6,12 +6,13 @@ A calculator for universal algebra and algebraic logic. It works with finite alg
 
 ## What it does
 
-You enter an algebra 𝔄 by its operation tables, by formulas, from atoms or relations, or from a UACalc or Mace4 file, or you pick one of 98 examples. Then you ask about 𝔄 or about V(𝔄), the variety it generates.
+You enter an algebra 𝔄 by its operation tables, by formulas, from atoms or relations, by axioms, or from a UACalc or Mace4 file, or you pick one of 98 examples. Then you ask about 𝔄 or about V(𝔄), the variety it generates.
 
-- **Structure:** subalgebras, congruences with tame congruence types, commutators, decompositions, homomorphisms.
+- **Structure:** subalgebras, congruences with tame congruence types, commutators, decompositions, homomorphisms, and the extension of given values to a homomorphism.
 - **Terms and Maltsev conditions:** Maltsev, majority, Pixley, near-unanimity, edge, Taylor and other terms, congruence distributivity, modularity, semidistributivity and n-permutability.
 - **The variety V(𝔄):** subdirectly irreducible members, lattice of subvarieties, free algebras, congruence extension, amalgamation, surjective epimorphisms and more.
 - **The logic of 𝔄:** algebraizability, deduction theorem, Beth properties, interpolation, admissible rules.
+- **Boolean algebras with functions:** any function, given by single values, by a formula, or as the additive or monotone function with given values. The page shows which laws it satisfies.
 - **Cylindric and relation algebras:** axioms one by one, representability in dimension 2, set algebras from relations, neat reducts.
 - **Reasoning from axioms:** a proof or a finite counterexample for an equation, and algebras given by generators and relations.
 - **Search:** all algebras with up to 8 elements, or Boolean algebras with operators with up to 16, that satisfy given equations and properties, up to isomorphism. You can start from lattices, groups, modal algebras, cylindric algebras and other kinds.

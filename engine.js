@@ -2394,6 +2394,8 @@ function engine() {
 
   /* ---------- reading LaTeX and keyboard input ---------- */
   const TEXIN = {
+    mapsto: '↦',
+    longmapsto: '↦',
     wedge: '∧',
     land: '∧',
     sqcap: '∧',
@@ -2426,6 +2428,9 @@ function engine() {
     leq: '≤',
     leqslant: '≤',
     le: '≤',
+    geq: '≥',
+    geqslant: '≥',
+    ge: '≥',
     neq: '≠',
     ne: '≠',
     approx: '≈',
@@ -4367,7 +4372,176 @@ function engine() {
     return { N: lat.N, up: lat.up, rank: lat.rank, ji: lat.ji, mi: lat.mi, names };
   }
 
+  // What a further operation does to the order of 𝔄, and the first basic law that it fails. Without an order: involutions and permutations.
+  function orderLaws(A, o) {
+    const n = A.n,
+      R = range(n),
+      f = o.t,
+      r = [];
+    if (!o.ar || o.ar > 2 || n < 2) return r;
+    const L = n <= 128 ? lattOf(A) : null,
+      w = (x) => (o.name === '′' || o.name === '⁻¹' ? x + o.name : infix(o.name) ? o.name + x : `${o.name}(${x})`),
+      ww = o.name === '′' || o.name === '⁻¹' ? `(x${o.name})${o.name}` : w(w('x'));
+    if (o.ar === 1) {
+      if (R.every((x) => f[x] === x)) return ['the identity map'];
+      const inv = R.every((x) => f[f[x]] === x),
+        id = R.every((x) => f[f[x]] === f[x]);
+      if (L) {
+        const { J, M, le, lo, hi } = L,
+          all = (g) => R.every((x) => R.every((y) => g(x, y)));
+        if (R.every((x) => J[x * n + f[x]] === hi && M[x * n + f[x]] === lo)) {
+          r.push('complement');
+          if (inv) r.push(`${ww} = x`);
+          if (all((x, y) => !le(x, y) || le(f[y], f[x]))) r.push('antitone');
+          return r;
+        }
+        const add = all((x, y) => f[J[x * n + y]] === J[f[x] * n + f[y]]),
+          mul = all((x, y) => f[M[x * n + y]] === M[f[x] * n + f[y]]),
+          mon = add || mul || all((x, y) => !le(x, y) || le(f[x], f[y])),
+          ant = !mon && all((x, y) => !le(x, y) || le(f[y], f[x]));
+        if (new Set(f).size === 1) r.push('constant');
+        if (f[lo] === lo) r.push(`${w(lab(A, lo))} = ${lab(A, lo)}`);
+        if (f[hi] === hi) r.push(`${w(lab(A, hi))} = ${lab(A, hi)}`);
+        if (add) r.push('additive');
+        if (mul) r.push('multiplicative');
+        if (mon && !add && !mul) r.push('monotone');
+        if (ant) r.push('antitone');
+        if (R.every((x) => le(x, f[x]))) r.push(`x ≤ ${w('x')}`);
+        if (R.every((x) => le(f[x], x))) r.push(`${w('x')} ≤ x`);
+        if (id) r.push(`${ww} = ${w('x')}`);
+        if (inv) r.push(`${ww} = x`);
+        if (!mon && !ant) r.push('not monotone');
+        else if (mon && !add) r.push('not additive');
+        return r;
+      }
+      if (inv) r.push(`${ww} = x`);
+      else if (id) r.push(`${ww} = ${w('x')}`);
+      else if (new Set(f).size === n) r.push('a permutation');
+      return r;
+    }
+    if (!L || o === A.ops[L.j] || o === A.ops[L.m] || n > 64) return r;
+    const { J, le, lo } = L,
+      g = (x, y) => f[x * n + y],
+      all = (h) => R.every((x) => R.every((y) => R.every((z) => h(x, y, z))));
+    if (
+      all(
+        (x, y, z) => g(J[x * n + z], y) === J[g(x, y) * n + g(z, y)] && g(y, J[x * n + z]) === J[g(y, x) * n + g(y, z)],
+      )
+    )
+      r.push('additive in each place');
+    else if (all((x, y, z) => !le(x, z) || (le(g(x, y), g(z, y)) && le(g(y, x), g(y, z)))))
+      r.push('monotone in each place');
+    if (R.every((x) => g(x, lo) === lo && g(lo, x) === lo)) r.push(`${lab(A, lo)} in either place gives ${lab(A, lo)}`);
+    return r;
+  }
+
   const RUN = {
+    // extends values on some elements to a homomorphism, by generating the graph inside 𝔄 × 𝔅
+    hom(A, { B, vals }) {
+      const title = `Homomorphism from 𝔄 to ${B.name}`;
+      if (!similar(A, B))
+        return {
+          v: null,
+          title,
+          lines: ['The two algebras must have operations of the same arities, in the same order.'],
+        };
+      const L = (x) => lab(A, x),
+        K = (y) => lab(B, y),
+        n = A.n,
+        G = [...new Map(vals.map(([x, y]) => [x * B.n + y, [x, y]])).values()],
+        given = G.map(([x, y]) => `h(${L(x)}) = ${K(y)}`).join(', '),
+        lines = [`Given: ${given || 'nothing'}.`];
+      const C = closure([A, B], G, { cap: n * B.n + 1, quiet: false }),
+        h = Array(n).fill(-1),
+        by = Array(n).fill(-1),
+        vs = G.map(([x]) => L(x));
+      for (let i = 0; i < C.size; i++) {
+        const [x, y] = C.at(i);
+        if (h[x] >= 0 && h[x] !== y) {
+          const s = (k) => term(C, A.ops, k, vs, 200),
+            im = (k) =>
+              term(
+                C,
+                B.ops,
+                k,
+                G.map(([, b]) => K(b)),
+                200,
+              );
+          return {
+            v: false,
+            title,
+            lines: [
+              ...lines,
+              G.length > 1 && C.from[i] < 0 && C.from[by[x]] < 0
+                ? `h(${L(x)}) would have two values.`
+                : `In 𝔄, ${s(by[x])} and ${s(i)} are the same element ${L(x)}. Their images ${im(by[x])} and ${im(i)} are ${K(h[x])} and ${K(y)}, which differ.`,
+            ],
+          };
+        }
+        if (h[x] < 0) {
+          h[x] = y;
+          by[x] = i;
+        }
+      }
+      const D = range(n).filter((x) => h[x] >= 0);
+      const tell = (g) => {
+        const im = [...new Set(g)].sort((a, b) => a - b),
+          inj = im.length === n,
+          sur = im.length === B.n,
+          ker = range(n).map((x) => g.indexOf(g[x]));
+        lines.push(
+          inj && sur
+            ? 'It is an isomorphism.'
+            : inj
+              ? 'It is an embedding.'
+              : sur
+                ? 'It is onto.'
+                : 'It is neither injective nor onto.',
+        );
+        lines.push(`Kernel: ${part(A, ker)}. Image: ${setL(B, im)}.`);
+        return im;
+      };
+      if (D.length === n) {
+        lines.push(D.length === G.length ? 'The given map is a homomorphism.' : 'It extends to 𝔄 in exactly one way.');
+        const im = tell(h);
+        return {
+          v: true,
+          title,
+          lines,
+          terms: [map(A, B, h)],
+          ...(im.length < B.n && im.length ? { alg: subAlg(B, im, `Image of ${A.name}`) } : {}),
+        };
+      }
+      lines.push(
+        D.length ? `These values determine h on the subalgebra ${setL(A, D)}.` : 'These values determine nothing.',
+      );
+      let H;
+      try {
+        H = homs(A, B, { accept: (g) => D.every((x) => g[x] === h[x]) });
+      } catch (e) {
+        if (!(e instanceof Cap)) throw e;
+        return {
+          v: null,
+          title,
+          lines: [...lines, 'There are too many maps to look through for an extension to all of 𝔄.'],
+        };
+      }
+      if (!H.length) {
+        lines.push('No homomorphism from the whole of 𝔄 agrees with them there.');
+        return { v: false, title, lines };
+      }
+      lines.push(
+        `${H.length === 1 ? 'Exactly one homomorphism' : `${H.length} homomorphisms`} from the whole of 𝔄 agree${H.length === 1 ? 's' : ''} with them there.`,
+      );
+      if (H.length === 1) tell(H[0]);
+      return {
+        v: true,
+        title,
+        lines,
+        terms: H.slice(0, 100).map((g) => map(A, B, g)),
+        more: Math.max(0, H.length - 100),
+      };
+    },
     overview(A) {
       const o = {
         n: A.n,
@@ -4391,7 +4565,7 @@ function engine() {
             if (c) r.push('commutative');
             if (a) r.push('associative');
           }
-          if (p.ar) {
+          if (p.ar > 1) {
             let i = true;
             for (let x = 0; x < n; x++) {
               let q = 0;
@@ -4400,6 +4574,8 @@ function engine() {
             }
             if (i) r.push('idempotent');
           }
+          if (!p.ar) r.push('constant');
+          r.push(...orderLaws(A, p));
           return { name: p.name, ar: p.ar, is: r };
         }),
       };
@@ -5923,13 +6099,368 @@ function engine() {
       return maj ? { v: true, u: live[0].u, f: live[0].f } : { v: null };
     }
   }
+  /* ---------- operations on 0, …, n-1 as people write them ---------- */
+  // \begin{cases} 1 & x = 0 \\ 0 & \text{otherwise} \end{cases}, on one line or several, as a list of [value, condition]
+  const CASES = /\\begin\s*\{cases\}([\s\S]*?)\\end\s*\{cases\}/g,
+    caseRows = (s) =>
+      s
+        .split(/\\\\/)
+        .map((l) => l.replace(/\\(text|textrm|mathrm)\s*\{([^{}]*)\}/g, '$2').trim())
+        .filter(Boolean)
+        .map((l) => {
+          const i = l.indexOf('&');
+          const c = (i < 0 ? 'otherwise' : l.slice(i + 1))
+            .trim()
+            .replace(/^(if|when|for)\b\s*/i, '')
+            .replace(/[.,;]$/, '')
+            .trim();
+          return [(i < 0 ? l : l.slice(0, i)).trim().replace(/[.,;]$/, ''), /^(otherwise|else)$/i.test(c) ? '' : c];
+        });
+  // arithmetic with comparisons, a ? b : c, min, max, abs, powers and products without a sign; “x + y mod n” is (x + y) mod n
+  function formula(src, vars) {
+    let i = 0;
+    const ws = () => {
+        while (/\s/.test(src[i] || '')) i++;
+      },
+      is = (s) => {
+        ws();
+        if (src.startsWith(s, i)) {
+          i += s.length;
+          return true;
+        }
+        return false;
+      },
+      word = (w) => {
+        ws();
+        if (src.startsWith(w, i) && !/[A-Za-z]/.test(src[i + w.length] || '')) {
+          i += w.length;
+          return true;
+        }
+        return false;
+      },
+      need = (s) => {
+        if (!is(s)) throw new Error(`Expected “${s}” in the formula “${src.trim()}”.`);
+      },
+      mod = (a, b) => (e) => {
+        const m = b(e);
+        return ((a(e) % m) + m) % m;
+      };
+    const tern = () => {
+        const c = or();
+        if (is('?')) {
+          const a = tern();
+          need(':');
+          const b = tern();
+          return (e) => (c(e) ? a(e) : b(e));
+        }
+        return c;
+      },
+      or = () => {
+        let a = and();
+        while (is('||') || is('∨') || word('or')) {
+          const l = a,
+            b = and();
+          a = (e) => +(!!l(e) || !!b(e));
+        }
+        return a;
+      },
+      and = () => {
+        let a = cmp();
+        while (is('&&') || is('∧') || word('and')) {
+          const l = a,
+            b = cmp();
+          a = (e) => +(!!l(e) && !!b(e));
+        }
+        return a;
+      },
+      cmp = () => {
+        let a = low();
+        for (const [s, f] of [
+          ['<=', (x, y) => x <= y],
+          ['>=', (x, y) => x >= y],
+          ['≤', (x, y) => x <= y],
+          ['≥', (x, y) => x >= y],
+          ['≠', (x, y) => x !== y],
+          ['==', (x, y) => x === y],
+          ['=', (x, y) => x === y],
+          ['!=', (x, y) => x !== y],
+          ['<', (x, y) => x < y],
+          ['>', (x, y) => x > y],
+        ])
+          if (is(s)) {
+            const l = a,
+              b = low();
+            return (e) => +f(l(e), b(e));
+          }
+        return a;
+      },
+      low = () => {
+        let a = sum();
+        while (word('mod')) a = mod(a, un());
+        return a;
+      },
+      sum = () => {
+        let a = mul();
+        for (;;) {
+          const l = a;
+          if (is('+')) {
+            const b = mul();
+            a = (e) => l(e) + b(e);
+          } else if (is('-')) {
+            const b = mul();
+            a = (e) => l(e) - b(e);
+          } else return a;
+        }
+      },
+      mul = () => {
+        let a = un();
+        for (;;) {
+          const l = a;
+          if (is('*')) {
+            const b = un();
+            a = (e) => l(e) * b(e);
+          } else if (is('%')) a = mod(l, un());
+          else {
+            ws();
+            if (/^[a-z(]/.test(src.slice(i)) && !/^(mod|and|or)(?![a-z])/.test(src.slice(i))) {
+              const b = un();
+              a = (e) => l(e) * b(e);
+            } else return a;
+          }
+        }
+      },
+      un = () => {
+        if (is('-')) {
+          const a = un();
+          return (e) => -a(e);
+        }
+        const a = at();
+        if (is('^')) {
+          const b = un();
+          return (e) => a(e) ** b(e);
+        }
+        return a;
+      },
+      at = () => {
+        if (is('(')) {
+          const a = tern();
+          need(')');
+          return a;
+        }
+        if (is('|')) {
+          const a = tern();
+          need('|');
+          return (e) => Math.abs(a(e));
+        }
+        ws();
+        const m = /^(min|max|abs)(?![a-z])/.exec(src.slice(i));
+        if (m) {
+          i += 3;
+          need('(');
+          const l = [tern()];
+          while (is(',')) l.push(tern());
+          need(')');
+          const f = Math[m[1]];
+          return (e) => f(...l.map((a) => a(e)));
+        }
+        const d = /^\d+/.exec(src.slice(i));
+        if (d) {
+          i += d[0].length;
+          return () => +d[0];
+        }
+        const v = /^[a-z]/.exec(src.slice(i));
+        if (v && (v[0] === 'n' || vars.includes(v[0]))) {
+          i++;
+          return (e) => e[v[0]];
+        }
+        if (v) throw new Error(`“${v[0]}” in the formula “${src.trim()}” is not a variable on the left side.`);
+        throw new Error(`Cannot read “${src.slice(i, i + 6) || 'the end'}” in the formula “${src.trim()}”.`);
+      };
+    const f = tern();
+    ws();
+    if (i < src.length) throw new Error(`Cannot read “${src.slice(i, i + 6)}” in the formula “${src.trim()}”.`);
+    return f;
+  }
+  function tableOps(n, text) {
+    const bad = (m) => {
+        throw new Error(m);
+      },
+      ops = [],
+      get = (nm, ar) => {
+        let o = ops.find((o) => o.name === nm);
+        if (!o) ops.push((o = { name: nm, ar, rules: [], list: null, proj: false }));
+        else if (o.ar !== ar) bad(`${nm} is used with ${o.ar} and with ${ar} arguments.`);
+        if (n ** ar > 3e5) bad('That table would be too large.');
+        return o;
+      };
+    text = text
+      .replace(
+        CASES,
+        (_, b) =>
+          '(' +
+          caseRows(b).reduceRight((r, [v, c]) => (c ? `((${c}) ? (${v}) : ${r ?? `(${v})`})` : `(${v})`), null) +
+          ')',
+      )
+      .replace(/\\(max|min)(?![a-z])/g, '$1')
+      .replace(/\\b?mod(?![a-z])/g, ' mod ')
+      .replace(/\\pmod\s*\{?\s*(\w+)\s*\}?/g, ' mod $1 ')
+      .replace(/\\[lr]?vert(?![a-z])/g, '|');
+    const tidy = (s) =>
+        detex(s)
+          .replace(/\\?%(?=\s*\d*[a-z(\d])/g, '%')
+          .replace(/−/g, '-'),
+      plain = (s) => s.replace(/[·×∙⋅]/g, '*');
+    let open = null;
+    const row = /^[\d\s,;|]+$/,
+      nums = (s) => (s.match(/\d+/g) || []).map(Number);
+    const V = /^[a-z]$/,
+      arg = (s) =>
+        V.test(s) && s !== 'n'
+          ? { v: s }
+          : /^\d+$/.test(s) && +s < n
+            ? { m: +s }
+            : bad(`“${s}” is neither a variable nor an element from 0 to ${n - 1}.`);
+    const rule = (nm, L, rhs, line) => {
+      if (L.some((s) => !s) || !rhs.trim()) bad(`Something is missing in “${line.trim()}”.`);
+      const o = get(nm, L.length),
+        args = L.map(arg),
+        vs = [...new Set(args.filter((a) => a.v).map((a) => a.v))];
+      if (o.list) bad(`${nm} already has a whole table.`);
+      o.rules.push({ args, vs, f: formula(plain(rhs), vs), fixed: args.length - vs.length });
+    };
+    for (const raw of text.split('\n')) {
+      if (!raw.trim()) {
+        continue;
+      }
+      const line = tidy(raw);
+      let q;
+      if (open && row.test(line)) {
+        open.list.push(...nums(line));
+        continue;
+      }
+      open = null;
+      if ((q = /^\s*(\S+?)\s*\/\s*(\d)\s*(?:[:=]\s*(.*))?$/.exec(line))) {
+        const had = ops.some((o) => o.name === q[1]);
+        if (had) bad(`${q[1]} appears twice.`);
+        const o = get(q[1], +q[2]);
+        if (q[3] === undefined) {
+          o.proj = true;
+          continue;
+        }
+        if (!q[3].trim() || (row.test(q[3]) && nums(q[3]).length > 1)) {
+          o.list = nums(q[3]);
+          open = o;
+          continue;
+        }
+        const vs = [...'xyzuvw'].slice(0, o.ar);
+        if (o.ar > 6) bad('An operation has at most 6 arguments.');
+        o.rules.push({ args: vs.map((v) => ({ v })), vs, f: formula(plain(q[3]), vs), fixed: 0 });
+        continue;
+      }
+      if ((q = /^\s*([^\s:=()]+)\s*\(([^()]*)\)\s*=\s*(.*)$/.exec(line))) {
+        rule(
+          q[1],
+          q[2].split(',').map((s) => s.trim()),
+          q[3],
+          raw,
+        );
+        continue;
+      }
+      if ((q = /^\s*([a-z]|\d+)\s*(?:⁻¹|(′|'))\s*=\s*(.*)$/.exec(line))) {
+        rule(q[2] ? '′' : 'inv', [q[1]], q[3], raw);
+        continue;
+      }
+      if ((q = /^\s*([a-z]|\d+)\s*([^\sA-Za-z0-9(),=:]+)\s*([a-z]|\d+)\s*=(?!=)\s*(.*)$/.exec(line))) {
+        rule(q[2], [q[1], q[3]], q[4], raw);
+        continue;
+      }
+      if ((q = /^\s*([^\sA-Za-z0-9(),=:]+)\s*([a-z]|\d+)\s*=(?!=)\s*(.*)$/.exec(line))) {
+        rule(q[1], [q[2]], q[3], raw);
+        continue;
+      }
+      if ((q = /^\s*([^\s(),=:]+)\s*[=:](?!=)\s*(.*)$/.exec(line))) {
+        const l = nums(q[2]);
+        if (ops.some((o) => o.name === q[1])) bad(`${q[1]} appears twice.`);
+        if (!q[2].trim() || (row.test(q[2]) && l.length > 1)) {
+          const o = { name: q[1], ar: null, rules: [], list: l, proj: false };
+          ops.push(o);
+          open = o;
+          continue;
+        }
+        rule(q[1], [], q[2], raw);
+        continue;
+      }
+      bad(`Cannot read “${raw.trim()}”. Write for example x * y = (x + y) mod n, f(0) = 1, or */2.`);
+    }
+    return ops.map((o) => {
+      let ar = o.ar;
+      const vals = o.list;
+      if (vals) {
+        if (ar === null) {
+          ar = [0, 1, 2, 3].find((a) => n ** a === vals.length);
+          if (ar === undefined || !vals.length)
+            bad(
+              `${o.name} has ${vals.length} value${vals.length === 1 ? '' : 's'}. With ${n} elements, one argument needs ${n} of them and two need ${n * n}.`,
+            );
+        } else if (vals.length !== n ** ar) bad(`${o.name} needs ${n ** ar} values, and you gave ${vals.length}.`);
+        const w = vals.find((v) => v >= n);
+        if (w !== undefined) bad(`${w} in the table of ${o.name} is not an element from 0 to ${n - 1}.`);
+        return { name: o.name, ar, t: vals };
+      }
+      const t = [];
+      for (let q = 0; q < n ** ar; q++) {
+        const a = [];
+        let r = q;
+        for (let j = 0; j < ar; j++) {
+          a.unshift(r % n);
+          r = (r / n) | 0;
+        }
+        let best = null,
+          env = null;
+        for (const u of o.rules) {
+          if (best && u.fixed < best.fixed) continue;
+          const e = { n };
+          if (
+            u.args.every((g, i) =>
+              g.v === undefined ? g.m === a[i] : e[g.v] === undefined ? ((e[g.v] = a[i]), true) : e[g.v] === a[i],
+            )
+          ) {
+            if (best && u.fixed === best.fixed && u.fixed === ar && best.f(env) !== u.f(e))
+              bad(`${o.name}(${a.join(', ')}) has two different values.`);
+            best = u;
+            env = e;
+          }
+        }
+        const v = best ? best.f(env) : o.proj && ar ? a[0] : 0;
+        if (!Number.isInteger(v) || v < 0 || v >= n)
+          bad(
+            `${o.name}${ar ? `(${a.join(', ')})` : ''} comes out as ${Number.isNaN(v) ? 'no number' : v}, which is not an element from 0 to ${n - 1}.`,
+          );
+        t.push(v);
+      }
+      return { name: o.name, ar, t };
+    });
+  }
   /* ---------- algebras from atoms, and set algebras ---------- */
   const DIG = '₀₁₂₃₄₅₆₇₈₉',
     subn = (s) => (/^[cd][0-9]+$/.test(s) ? s.replace(/[0-9]/g, (d) => DIG[d]) : s);
   const MAXAT = 7;
-  // operators on atoms, one per line: "c0: ab|cd" classes, "◇: a→bc, b→b" arrows, "d01 = ad" constant, "; : aa=a, ab=bc" products
+  // operators on atoms, one per line: "c0: ab|cd" classes, "◇: a→bc, b→b" arrows, "d01 = ad" constant, "; : aa=a, ab=bc" products,
+  // "f(a) = b" values, "f(x) = ¬x ∨ a" formulas, "f is additive" or "f is monotone" to fill in the rest, "f = random monotone"
   function fromAtoms(name, atoms, text) {
-    text = detex(text);
+    text = detex(
+      text.replace(new RegExp('([^\\n]*?)\\(\\s*([a-z])\\s*\\)\\s*=\\s*' + CASES.source, 'g'), (_, f, x, b) =>
+        caseRows(b)
+          .map(([v, c]) => {
+            if (!c || /\\neq?|≠|!=/.test(c)) return `${f}(${x}) = ${v}`;
+            const q = new RegExp('^\\s*' + x + '\\s*=\\s*(.+)$').exec(c);
+            if (!q)
+              throw new Error(`In the cases for ${f.trim()}, write “${x} = an element” or “otherwise”, not “${c}”.`);
+            return `${f}(${q[1]}) = ${v}`;
+          })
+          .join('\n'),
+      ),
+    );
     const at = [...atoms.replace(/[\s,]+/g, '')],
       bad = (m) => {
         throw new Error(m);
@@ -5938,10 +6469,13 @@ function engine() {
     if (new Set(at).size < at.length) bad('Each atom needs its own letter.');
     if (at.length > MAXAT) bad(`At most ${MAXAT} atoms: the algebra has 2 to that power elements.`);
     if (at.some((a) => /[|;:=→>01∨∧¬]/.test(a))) bad('Use letters for the atoms.');
-    const mask = (s, line) => {
-        s = s.replace(/[\s{}]+/g, '');
+    const k = at.length,
+      N = 1 << k,
+      nm0 = setN(at),
+      mask = (s, line) => {
+        s = s.replace(/[\s{}∨]+/g, '');
         if (s === '0' || s === '∅') return 0;
-        if (s === '1') return (1 << at.length) - 1;
+        if (s === '1') return N - 1;
         let m = 0;
         for (const c of s) {
           const i = at.indexOf(c);
@@ -5956,23 +6490,135 @@ function engine() {
         return 31 - Math.clz32(m);
       };
     const ops = [],
-      seen = new Set(['∨', '∧', '¬', '0', '1']);
+      seen = new Set(['∨', '∧', '¬', '0', '1']),
+      rec = new Map(),
+      claim = (nm) => {
+        if (seen.has(nm)) bad(`${nm} is already used.`);
+        seen.add(nm);
+      };
+    // f given by rules: each has its arguments (a variable or an element) and its right side
+    const get = (nm, ar) => {
+      let r = rec.get(nm);
+      if (!r) {
+        claim(nm);
+        rec.set(nm, (r = { nm, ar, rules: [], prop: null }));
+        const u = r;
+        ops.push([nm, ar ?? 1, (...x) => u.t[x.reduce((q, y) => q * N + y, 0)], r]);
+      }
+      if (ar !== undefined && r.ar !== undefined && r.ar !== ar)
+        bad(`${nm} is used with ${r.ar} and with ${ar} arguments.`);
+      if (ar !== undefined) {
+        r.ar = ar;
+        ops.find((o) => o[3] === r)[1] = ar;
+        if (N ** ar > 20000) bad(`${nm} would have too many values for this many atoms.`);
+      }
+      return r;
+    };
+    // a term over the atoms, the variables vs and the operations that come before
+    const value = (src, vs, upto, line) => {
+      const B = bao('', at, [
+        ...ops.slice(0, upto).map((o) => [o[0], o[1], o[2]]),
+        ...at.filter((a) => !ops.slice(0, upto).some((o) => o[0] === a)).map((a) => [a, 0, () => 1 << at.indexOf(a)]),
+      ]);
+      let p;
+      try {
+        p = parseTerm(
+          B,
+          src.replace(/[^\s()¬∨∧→,=0-9₀-₉]+/g, (w) =>
+            [...w].length > 1 &&
+            !B.ops.some((o) => o.name === w || o.name === subn(w)) &&
+            [...w].every((c) => at.includes(c))
+              ? [...w].reduce((s, c) => (s ? `(${s} ∨ ${c})` : c), '')
+              : w,
+          ),
+        );
+      } catch (x) {
+        bad(`${x.message} This is in “${line.trim()}”.`);
+      }
+      if (p.rest && p.rest.trim()) bad(`Cannot read “${p.rest.trim().slice(0, 12)}” in “${line.trim()}”.`);
+      const T = p.t || p;
+      const free = (t) => (t.v !== undefined ? [t.v] : t.a.flatMap(free));
+      for (const v of free(T))
+        if (!vs.includes(v))
+          bad(
+            `“${v}” in “${line.trim()}” is ${rec.has(v) || ops.some((o) => o[0] === v) ? 'defined only later' : 'neither an atom nor a variable on the left side'}.`,
+          );
+      return (e) => evalT(B, T, e);
+    };
+    const rnd = () => (Math.random() * N) | 0,
+      joinBelow = (g) =>
+        range(N).map((x) => {
+          let v = 0;
+          for (let y = x; ; y = (y - 1) & x) {
+            v |= g[y];
+            if (!y) break;
+          }
+          return v;
+        });
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
+      let q;
+      if ((q = /^\s*([^\s:=()]+)\s+is\s+(?:an?\s+)?([a-z-]+)\s*\.?\s*$/i.exec(line))) {
+        const w = q[2].toLowerCase();
+        if (!['additive', 'monotone'].includes(w))
+          bad(`Write “${q[1]} is additive” or “${q[1]} is monotone”. For other laws use the search with equations.`);
+        const r = get(subn(q[1]));
+        if ((r.ar ?? 1) !== 1)
+          bad(`Only an operation with one argument can be filled in this way, and ${r.nm} has ${r.ar}.`);
+        r.prop = w;
+        continue;
+      }
+      if (/^\s*[^\s:=()]+\s*\([^()]*\)\s*=/.test(line)) {
+        const parts = [];
+        let deep = 0,
+          cur = '';
+        for (const c of line) {
+          if (c === '(') deep++;
+          if (c === ')') deep--;
+          if ((c === ',' || c === ';') && !deep) {
+            parts.push(cur);
+            cur = '';
+          } else cur += c;
+        }
+        parts.push(cur);
+        for (const e of parts) {
+          if (!e.trim()) continue;
+          q = /^\s*([^\s:=()]+)\s*\(([^()]*)\)\s*=\s*([^=]+)$/.exec(e);
+          if (!q) bad(`Write values as f(a) = b, not “${e.trim()}”.`);
+          const L = q[2].split(',').map((s) => s.trim());
+          if ([...L, q[3]].some((s) => !s.trim())) bad(`Something is missing in “${e.trim()}”.`);
+          const r = get(subn(q[1]), L.length),
+            args = L.map((s) => (/^[a-z][₀-₉]*$/.test(s) && !at.includes(s) ? { v: s } : { m: mask(s, e) })),
+            same = r.rules.find((x) => x.args.every((a, i) => a.v === undefined && a.m === args[i].m));
+          r.rules.push({ args, src: q[3], line: e });
+          if (same && args.every((a) => a.v === undefined))
+            (r.twice = r.twice || []).push([same, r.rules[r.rules.length - 1]]);
+        }
+        continue;
+      }
       const m = /^\s*([^\s:=]+)\s*([:=])\s*(.*)$/.exec(line);
       if (!m) bad(`Write a name, then “:” or “=”, in “${line.trim()}”.`);
       const nm = subn(m[1] === '<>' ? '◇' : m[1]),
         b = m[3];
-      if (seen.has(nm)) bad(`${nm} is already used.`);
-      seen.add(nm);
-      const k = at.length;
+      claim(nm);
       if (m[2] === '=') {
-        const l = b.trim().split(/[\s,]+/),
-          N = 1 << k;
-        if (/^random$/i.test(b.trim())) {
-          const t = range(N).map(() => (Math.random() * N) | 0);
+        const l = b.trim().split(/[\s,]+/);
+        if ((q = /^random(?:\s+(additive|monotone))?$/i.exec(b.trim()))) {
+          const w = (q[1] || '').toLowerCase(),
+            t =
+              w === 'additive'
+                ? (() => {
+                    const g = at.map(rnd);
+                    return range(N).map((x) => g.reduce((s, v, i) => ((x >> i) & 1 ? s | v : s), 0));
+                  })()
+                : w === 'monotone'
+                  ? joinBelow(range(N).map(() => rnd() & rnd() & (Math.random() < 0.5 ? 0 : N - 1)))
+                  : range(N).map(rnd);
           ops.push([nm, 1, (x) => t[x]]);
-        } else if (l.length > 1) {
+        } else if (/[¬∧()→]/.test(b)) {
+          const v = value(b, [], ops.length, line)({});
+          ops.push([nm, 0, () => v]);
+        } else if (l.length > 1 && !b.includes('∨')) {
           if (l.length !== N)
             bad(
               `${nm} needs ${N} values, one for each element in the order 0, ${range(Math.min(N - 1, 4))
@@ -6035,7 +6681,80 @@ function engine() {
         ]);
       }
     }
-    return bao(name, at, ops);
+    // now the tables of the operations given by rules, in the order in which they were written
+    ops.forEach((o, ix) => {
+      const r = o[3];
+      if (!r) return;
+      const ar = r.ar ?? 1,
+        nx = (x) => nm0[x],
+        R = r.rules
+          .map((u) => ({ ...u, vs: [...new Set(u.args.filter((a) => a.v !== undefined).map((a) => a.v))] }))
+          .map((u) => ({ ...u, f: value(u.src, u.vs, ix, u.line), fixed: u.args.length - u.vs.length }));
+      for (const [x, y] of r.twice || []) {
+        const f = (u) => R[r.rules.indexOf(u)].f({});
+        if (f(x) !== f(y)) bad(`${r.nm}(${x.args.map((a) => nx(a.m)).join(', ')}) has two different values.`);
+      }
+      const known = (x) => {
+        let best = null,
+          env = null;
+        for (const u of R) {
+          if (best && u.fixed <= best.fixed) continue;
+          const e = {};
+          if (
+            u.args.every((a, i) =>
+              a.v === undefined ? a.m === x[i] : e[a.v] === undefined ? ((e[a.v] = x[i]), true) : e[a.v] === x[i],
+            )
+          ) {
+            best = u;
+            env = e;
+          }
+        }
+        return best ? best.f(env) : undefined;
+      };
+      const g = range(N ** ar).map((q) => {
+        const x = [];
+        for (let j = 0; j < ar; j++) {
+          x.unshift(q % N);
+          q = (q / N) | 0;
+        }
+        return known(x);
+      });
+      let t;
+      if (r.prop === 'additive') {
+        const z = g[0] ?? 0,
+          p = at.map((_, i) => g[1 << i] ?? z);
+        p.forEach((v, i) => {
+          if (z & ~v)
+            bad(`${r.nm} cannot be additive: ${r.nm}(0) = ${nx(z)} is not below ${r.nm}(${at[i]}) = ${nx(v)}.`);
+        });
+        t = range(N).map((x) => p.reduce((s, v, i) => ((x >> i) & 1 ? s | v : s), z));
+        t.forEach((v, x) => {
+          if (g[x] !== undefined && g[x] !== v)
+            bad(
+              `${r.nm} cannot be additive with these values: ${r.nm}(${nx(x)}) would be ${at
+                .filter((_, i) => (x >> i) & 1)
+                .map((a) => `${r.nm}(${a})`)
+                .join(' ∨ ')} = ${nx(v)}, not ${nx(g[x])}.`,
+            );
+        });
+      } else if (r.prop === 'monotone') {
+        t = joinBelow(g.map((v) => v ?? 0));
+        t.forEach((v, x) => {
+          if (g[x] !== undefined && g[x] !== v) {
+            const y = range(N).find((y) => (y & x) === y && g[y] !== undefined && g[y] & ~g[x]);
+            bad(
+              `${r.nm} cannot be monotone: ${nx(y)} ≤ ${nx(x)}, but ${r.nm}(${nx(y)}) = ${nx(g[y])} is not below ${r.nm}(${nx(x)}) = ${nx(g[x])}.`,
+            );
+          }
+        });
+      } else t = g.map((v) => v ?? 0);
+      r.t = t;
+    });
+    return bao(
+      name,
+      at,
+      ops.map((o) => [o[0], o[1], o[2]]),
+    );
   }
   // the algebra of n-ary relations on {0,…,m-1} generated by the given relations; its atoms are found by splitting blocks until nothing splits
   function setAlg({ n, m, kind, rels, name }) {
@@ -9369,7 +10088,7 @@ function engine() {
     };
   };
   /* Boolean algebras with extra operations. The Boolean part is fixed, so only the extra tables are tried, and the only
-     symmetries left are the permutations of the atoms. kind: 'normal' (additive in each place, 0 if a place is 0), 'additive', 'any'. */
+     symmetries left are the permutations of the atoms. kind: 'normal' (additive in each place, 0 if a place is 0), 'additive', 'monotone', 'any'. */
   const search3 = ({ n, ops, eqs, cond: cn, stop, cap, kind, ms = 600000 }) => {
     const k = Math.log2(n),
       at = 'abcd'.slice(0, k).split('');
@@ -9404,17 +10123,31 @@ function engine() {
       });
     const base = [0, ...range(k).map((i) => 1 << i)],
       start = (ar) =>
-        kind === 'any' || !ar
+        kind === 'any' || kind === 'monotone' || !ar
           ? range(n ** ar)
           : valuations(kind === 'normal' ? k : k + 1, ar).map((v) =>
               v.reduce((q, i) => q * n + (kind === 'normal' ? 1 << i : base[i]), 0),
             );
+    // monotone tables: one up-set of argument tuples for each atom of the value; a table position is itself the set of atoms in its arguments
+    const UP = {};
+    if (kind === 'monotone')
+      for (const ar of new Set(X.map((o) => o.ar)))
+        if (ar && k * ar <= 4) {
+          let l = [0, 1];
+          for (let b = 0; b < k * ar; b++) {
+            const w = 1 << b,
+              g = [];
+            for (const lo of l) for (const hi of l) if ((lo & ~hi) === 0) g.push(hi * 2 ** w + lo);
+            l = g;
+          }
+          UP[ar] = l;
+        }
     const cells = X.map((o) => start(o.ar)),
-      size = cells.map((c) => n ** c.length);
+      size = X.map((o, i) => (UP[o.ar] ? UP[o.ar].length ** k : n ** cells[i].length));
     // fill the rest of a table from its cells: by additivity, one place after another; false if the cells are not monotone
     const inBase = (x) => (x & (x - 1)) === 0;
     const fill = X.map((o) => {
-      if (kind === 'any' || !o.ar) return () => true;
+      if (kind === 'any' || kind === 'monotone' || !o.ar) return () => true;
       const w = range(o.ar).map((p) => n ** (o.ar - 1 - p)),
         N = n ** o.ar,
         steps = [],
@@ -9442,7 +10175,17 @@ function engine() {
     });
     const put = (i, c) => {
       const t = X[i].t,
-        L = cells[i];
+        L = cells[i],
+        U = UP[X[i].ar];
+      if (U) {
+        t.fill(0);
+        for (let j = 0; j < k; j++) {
+          const u = U[c % U.length];
+          c = (c / U.length) | 0;
+          for (let q = 0; q < t.length; q++) if ((u / 2 ** q) & 1) t[q] |= 1 << j;
+        }
+        return true;
+      }
       for (let j = 0; j < L.length; j++) {
         const v = c % n;
         c = (c - v) / n;
@@ -9500,7 +10243,7 @@ function engine() {
       show1 = (o, t) =>
         o.ar === 0
           ? `${o.name} = ${names(t[0])}`
-          : kind === 'any' || kind === 'additive'
+          : kind !== 'normal'
             ? `${o.name} = ${
                 o.ar === 1
                   ? t.map(names).join(' ')
@@ -9725,7 +10468,11 @@ function engine() {
           for (let p = 0; p < o.ar; p++) {
             const a = (z) => ({ o: o.name, a: range(o.ar).map((q) => (q === p ? z : v('y' + q))) }),
               J = (x, y) => ({ o: '∨', a: [x, y] });
-            ax.push({ l: a(J(v('x'), v('z'))), r: J(a(v('x')), a(v('z'))) });
+            ax.push(
+              kind === 'monotone'
+                ? { l: J(a(v('x')), a(J(v('x'), v('z')))), r: a(J(v('x'), v('z'))) }
+                : { l: a(J(v('x'), v('z'))), r: J(a(v('x')), a(v('z'))) },
+            );
             if (kind === 'normal') ax.push({ l: a({ o: '0', a: [] }), r: { o: '0', a: [] } });
           }
       const N = Es.filter((x) => x.e.neg),
@@ -9986,6 +10733,7 @@ function engine() {
     subAlg,
     boolDisc,
     fromAtoms,
+    tableOps,
     setAlg,
     rep2,
     bool,
