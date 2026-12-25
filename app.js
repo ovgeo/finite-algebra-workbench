@@ -1427,7 +1427,11 @@
       'Check an equation or a sentence',
       'Equations, quasi-identities and first-order sentences in 𝔄.',
       'identity identities quasi-identity first order formula law',
-      go('s-eqs', 'eq'),
+      () => {
+        $('s-compute').scrollIntoView({ block: 'start' });
+        $('ask-d').open = true;
+        $('ask-q').focus({ preventScroll: true });
+      },
     ],
     ['Ultraproducts', 'Why there is no button for them.', 'ultrapower łoś los', go('s-how')],
     [
@@ -2119,11 +2123,6 @@
     });
   $('v-cop').onclick = () => runTask('coprod', 'Coproduct', { B: pure(lib[vf.b]), C: pure(lib[vf.c]), cap: cap() });
   /* ---------- equations, subpowers, constructions ---------- */
-  $('eq-form').onsubmit = (e) => {
-    e.preventDefault();
-    const s = $('eq').value.trim();
-    if (s) checkEq(s, $('eq-msg'));
-  };
   $('sp-form').onsubmit = (e) => {
     e.preventDefault();
     const B = A(),
@@ -2776,6 +2775,22 @@
     $('l-c').innerHTML =
       '<option value="∇">the deduction term, if there is one</option>' +
       bin.map((o) => `<option value="${esc(o.name)}">${esc(o.name)}</option>`).join('');
+    {
+      const h = E.hints(B),
+        at = E.atomsOf(B),
+        ph = (i, s) => {
+          $(i).placeholder = s;
+        };
+      ph('ask-q', h.eq + ', or amalgamation');
+      ph('l-eq', h.des);
+      ph('me-src', h.theory);
+      ph('me-cond', h.cond);
+      ph('me-t', `${h.cons}   or   ${h.quasi}`);
+      $('l-eg').textContent = h.cons;
+      [...$('me-k').options].forEach((o, i) => {
+        o.textContent = at.slice(0, i + 1).join(', ');
+      });
+    }
     $('l-c').value = [...$('l-c').options].some((o) => o.value === was) && was !== '∇' ? was : pref ? pref.name : '∇';
   }
   const setDes = (d) => {
@@ -4055,7 +4070,9 @@
         $('h-rel').value = 'a·a = e\nb·(b·b) = e\n(a·b)·(a·b) = e';
       }
       if (d && Array.isArray(d.fo))
-        for (const x of document.querySelectorAll('#v-any details[id]')) x.open = d.fo.includes(x.id);
+        for (const x of document.querySelectorAll('#v-any details[id]'))
+          x.open =
+            d.fo.includes(x.id) || (x.id === 'f-elem' && ['f-gen', 'f-hom', 'f-power'].some((k) => d.fo.includes(k)));
       if (d && Array.isArray(d.set) && d.set.length === 2)
         for (const [i, v] of [
           ['g-k', d.set[0]],

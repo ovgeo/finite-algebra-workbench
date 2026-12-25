@@ -14,6 +14,7 @@ const tests = [
   'monotone.js',
   'typesetting.js',
   'theories.js',
+  'suggestions.js',
   'known-results.js',
   'links.js',
 ];

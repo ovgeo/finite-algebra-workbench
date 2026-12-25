@@ -2538,6 +2538,7 @@ function engine() {
       if (m[1]['¬']) s = s.replace(/[~!](?!=)/g, '¬');
       if (m[1]['□']) s = s.replace(/\[\]/g, '□');
       if (m[1]['◇']) s = s.replace(/<>(?!=)/g, '◇');
+      if (m[0]['1']) s = s.replace(/⊤/g, '1');
     }
     if (!has('-') && !has('−') && has('neg') && A.ops.find((o) => o.name === 'neg').ar === 1)
       s = s
@@ -2552,7 +2553,7 @@ function engine() {
     memo(A, 'mac', () => {
       const has = (n, ar) => A.ops.some((o) => o.name === n && o.ar === ar),
         T = (n, ...a) => ({ o: op(A, n), a }),
-        m = { 1: {}, 2: {} },
+        m = { 0: {}, 1: {}, 2: {} },
         free = (n) => !A.ops.some((o) => o.name === n),
         B = has('¬', 1) && has('∨', 2) && has('∧', 2) && A.n <= 64 && !!boolRed(A);
       let imp = has('→', 2) ? (x, y) => T('→', x, y) : null;
@@ -2561,7 +2562,126 @@ function engine() {
       if (has('→', 2) && has('0', 0) && free('¬') && A.n <= 64 && latRed(A)) m[1]['¬'] = (x) => T('→', x, T('0'));
       if (B && has('◇', 1) && free('□')) m[1]['□'] = (x) => T('¬', T('◇', T('¬', x)));
       if (B && has('□', 1) && free('◇')) m[1]['◇'] = (x) => T('¬', T('□', T('¬', x)));
+      const mv = has('⊕', 2) && has('¬', 1) && has('0', 0) && A.n <= 64 && isMV(A);
+      if (mv && !imp && free('→')) m[2]['→'] = (x, y) => T('⊕', T('¬', x), y);
+      // 1 is the top element, unless some other element is called 1
+      const one =
+        !free('1') || !has('0', 0)
+          ? null
+          : has('→', 2) && A.n <= 64 && latRed(A)
+            ? T('→', T('0'), T('0'))
+            : mv
+              ? T('¬', T('0'))
+              : null;
+      if (one) {
+        const t = evalT(A, one, {}),
+          i = (A.labels || range(A.n).map(String)).indexOf('1');
+        if (i < 0 || i === t) m[0]['1'] = () => one;
+      }
       return m;
+    });
+  const isMV = (A) => {
+    const s = op(A, '⊕').t,
+      c = op(A, '¬').t,
+      z = op(A, '0').t[0],
+      n = A.n,
+      S = (x, y) => s[x * n + y];
+    for (let x = 0; x < n; x++) {
+      if (c[c[x]] !== x || S(x, z) !== x || S(x, c[z]) !== c[z]) return false;
+      for (let y = 0; y < n; y++) {
+        if (S(x, y) !== S(y, x) || S(c[S(c[x], y)], y) !== S(c[S(c[y], x)], x)) return false;
+        for (let w = 0; w < n; w++) if (S(S(x, y), w) !== S(x, S(y, w))) return false;
+      }
+    }
+    return true;
+  };
+  // x → x, when that has the same value for all x
+  const selfImp = (A) => {
+    const o = op(A, '→');
+    if (!o || o.ar !== 2) return false;
+    for (let x = 1; x < A.n; x++) if (o.t[x * A.n + x] !== o.t[0]) return false;
+    return true;
+  };
+  // formulas to suggest: only ones that can be read in 𝔄
+  const hints = (A) =>
+    memo(A, 'hint', () => {
+      const P = atomsOf(A)[0],
+        Q = atomsOf(A)[1],
+        ok = (...l) =>
+          l.find((s) => {
+            try {
+              for (const p of pieces(s.replace(/[⊨⇒]/g, ','))) /=/.test(p) ? parseEq(A, p) : formula1(A, p);
+              return true;
+            } catch {
+              return false;
+            }
+          }),
+        o2 = A.ops.find((o) => o.ar === 2),
+        o1 = A.ops.find((o) => o.ar === 1),
+        o3 = A.ops.find((o) => o.ar === 3),
+        w2 = (x, y) => o2 && (infix(o2.name) ? `${x} ${o2.name} ${y}` : `${o2.name}(${x}, ${y})`),
+        w1 = (x) => o1 && (o1.name === '′' ? x + '′' : infix(o1.name) ? o1.name + x : `${o1.name}(${x})`),
+        L = A.labels || range(A.n).map(String),
+        not = ok('¬¬x = x');
+      const some = (l) => l.filter(Boolean),
+        eq =
+          ok(
+            ...some([
+              'x ∧ y = y ∧ x',
+              o2 && `${w2('x', 'y')} = ${w2('y', 'x')}`,
+              o3 && `${o3.name}(x, y, y) = x`,
+              o1 && `${w1(w1('x'))} = x`,
+            ]),
+          ) || 'x = x';
+      return {
+        eq,
+        theory: ok(...some(['p → q', '¬p ∨ q', 'p ∧ q', o2 && w2(P, Q), o1 && w1(P)])) || P,
+        cons:
+          ok(
+            ...some([
+              'p, p → q ⊨ q',
+              'p, ¬p ∨ q ⊨ q',
+              'p ∧ q ⊨ p',
+              o2 && `${w2(P, Q)} ⊨ ${P}`,
+              o1 && `${P} ⊨ ${w1(P)}`,
+            ]),
+          ) || `${P} ⊨ ${P}`,
+        quasi:
+          ok(
+            ...some([
+              'x ∧ y = x ⇒ x → y = 1',
+              selfImp(A) && 'x ∧ y = x ⇒ x → y = x → x',
+              'x ∧ y = x ⇒ x ∨ y = y',
+              o2 && `${w2('x', 'y')} = ${w2('x', 'z')} ⇒ y = z`,
+              o1 && `${w1('x')} = ${w1('y')} ⇒ x = y`,
+            ]),
+          ) || 'x = y ⇒ y = x',
+        cond: `${
+          not
+            ? '¬¬x = x, or '
+            : some([o1 && `${w1('x')} = x`, o2 && `${w2('x', 'x')} = x`])
+                .filter((s) => {
+                  try {
+                    return allowed(A, 'cond', s).length;
+                  } catch {
+                    return false;
+                  }
+                })
+                .slice(0, 1)
+                .map((s) => s + ', or ')
+                .join('')
+        }x ∈ {${[...new Set([L[0], L[A.n - 1]])].join(', ')}}`,
+        des:
+          ok(
+            ...some([
+              'x = 1',
+              selfImp(A) && 'x = x → x',
+              'x ∨ ¬x = x',
+              o2 && `${w2('x', 'x')} = x`,
+              o1 && `${w1('x')} = x`,
+            ]),
+          ) || 'x = x',
+      };
     });
   const INV = (A) => A.ops.find((o) => o.ar === 1 && /^(⁻¹|inv|neg|-|−)$/.test(o.name));
   function parseTerm(A, src) {
@@ -2681,7 +2801,13 @@ function engine() {
       }
       ws();
       if (s[i] === '(' && !MUL) err(`There is no operation ${m[0]}.`);
-      if (/^[0-9]/.test(m[0])) err(`There is no constant ${m[0]}.`);
+      if (macros(A)[0][m[0]]) return macros(A)[0][m[0]]();
+      if (/^[0-9]/.test(m[0]))
+        err(
+          m[0] === '1' && selfImp(A)
+            ? 'There is no constant 1 here. You can write x → x instead, which has the same value for every x.'
+            : `There is no constant ${m[0]}.`,
+        );
       return { v: m[0] };
     };
     const expr = () => {
@@ -9923,7 +10049,11 @@ function engine() {
   ];
   /* ---------- models, meaning algebras, theories and Lindenbaum algebras ---------- */
   // A model gives each atom a value in 𝔄. Its meaning function is the homomorphism that this extends to, and its meaning algebra the range of that.
-  const ATOM = ['p', 'q', 'r', 's', 't', 'u', 'v', 'w'],
+  const ATOM0 = ['p', 'q', 'r', 's', 't', 'u', 'v', 'w'],
+    atomsOf = (A) => {
+      const l = ATOM0.filter((a) => !op(A, a));
+      return [...l, ...range(8).map((i) => 'p' + lown(i + 1))];
+    },
     leaves = (t, s = []) => {
       if (t.v !== undefined) {
         if (!s.includes(t.v)) s.push(t.v);
@@ -10105,7 +10235,8 @@ function engine() {
   };
   // substitution properties and what they say about the class Alg⊨, for models that are not all valuations
   const substRows = (A, D, mode, Vs, k, cap) => {
-    const n = A.n,
+    const ATOM = atomsOf(A),
+      n = A.n,
       R = [],
       ds = new Set(D),
       L = (x) => lab(A, x);
@@ -10192,7 +10323,7 @@ function engine() {
             },
           );
           con = !left.size;
-          const tm = (i) => term(C, A.ops, i, ['p']);
+          const tm = (i) => term(C, A.ops, i, [ATOM[0]]);
           R.push(
             row(
               'Conditional semantical substitution property',
@@ -10459,7 +10590,8 @@ function engine() {
   };
 
   RUN.mean = (A, { D, k = 2, src = '', mode = 'all', cond = '', cap = 20000 }) => {
-    const G = theory(A, src),
+    const ATOM = atomsOf(A),
+      G = theory(A, src),
       Vs = allowed(A, mode, cond),
       n = A.n,
       ds = new Set(D),
@@ -10636,6 +10768,10 @@ function engine() {
     );
     const sr = substRows(A, D, mode, Vs, k, cap);
     rows.push(...sr.R);
+    if (mode === 'cond')
+      lines.push(`The answers on substitution below are for any number of atoms, not only for ${at.join(', ')}.`);
+    else if (mode === 'gen')
+      lines.push(`The answers on substitution below are only for the ${k === 1 ? 'atom' : 'atoms'} ${at.join(', ')}.`);
     const kind = fp.v && sr.sem ? 'algebraizable' : fp.v && sr.con ? 'conditionally algebraizable' : null;
     if (kind || (fp.v && sr.syn)) {
       const w = [kind, fp.v && sr.syn ? 'nice' : null].filter(Boolean),
@@ -10882,7 +11018,7 @@ function engine() {
     if (B.n === 1) return { v: true, title, lines: ['It has one element, so it belongs to the inconsistent theory.'] };
     const g = genset(B),
       k = g.length,
-      at = k <= 8 ? ATOM.slice(0, k) : range(k).map((i) => 'p' + lown(i + 1)),
+      at = atomsOf(A).slice(0, k),
       n = A.n,
       K = new Set(H.map((h) => g.map((x) => h[x]).join())),
       dB = range(B.n).filter((b) => H.every((h) => ds.has(h[b]))),
@@ -12126,6 +12262,8 @@ function engine() {
     run,
     RUN,
     LOGICS,
+    hints,
+    atomsOf,
     show,
     solutions,
     allowed,
