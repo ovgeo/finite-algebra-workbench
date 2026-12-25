@@ -13,6 +13,8 @@ const tests = [
   'tables.js',
   'monotone.js',
   'typesetting.js',
+  'theories.js',
+  'known-results.js',
   'links.js',
 ];
 let failed = 0;

@@ -94,6 +94,66 @@ for (const [, l] of Object.entries(E.EXL))
         }
       }
   }
+// the logics, their theories and the published results
+{
+  const walk = (x) => {
+      if (typeof x === 'string') same(x);
+      else if (Array.isArray(x)) x.forEach(walk);
+    },
+    all = (r) => {
+      for (const y of [r, ...(r.rows || [])]) {
+        walk(y.title);
+        walk(y.lines);
+        walk(y.terms);
+      }
+      const m = r.mean;
+      if (m) {
+        m.el.rows.forEach((x) => same(x.f));
+        m.mt.rows.forEach((x) => {
+          same(x.S);
+          x.v.forEach((v) => same(v, true));
+        });
+        if (m.th && m.th.names) walk(m.th.names);
+      }
+    };
+  for (const [g, l] of E.LOGICS) {
+    same(g);
+    for (const [name, ex, d, note, o = {}] of l) {
+      same(name);
+      same(note);
+      const A = {
+          ...Object.values(E.EXL)
+            .flat()
+            .find((x) => x[0] === ex)[3](),
+          name: ex,
+        },
+        L = A.labels || E.range(A.n).map(String),
+        D = d.map((s) => L.indexOf(s)),
+        p = { D, k: 1, cap: 3000 };
+      for (const q of [
+        {},
+        { src: A.ops.some((o) => o.name === '∨') ? 'p ∨ q' : 'p' },
+        { mode: 'gen' },
+        ...(o.cond ? [{ mode: 'cond', cond: o.cond }] : []),
+      ])
+        all(E.run('mean', A, { ...p, ...q }));
+      for (const s of E.subs(A)
+        .filter((s) => s.length)
+        .slice(0, 4))
+        all(E.run('theoryOf', A, { ...p, B: E.subAlg(A, s, 'S') }));
+      for (const src of ['p ⊨ p', 'x = y ⇒ y = x']) all(E.run('transl', A, { ...p, src }));
+    }
+  }
+  for (const [g, l] of require('../known.js')(E)) {
+    same(g);
+    for (const x of l) {
+      same(x.s);
+      same(x.src[0]);
+      same(x.want);
+    }
+  }
+  is('F/∼ and Alg⊨, with x Δ₀ y', 'F/∼ and Alg_{⊨}, with ‹x› Δ_{0} ‹y›');
+}
 if (process.argv[2]) {
   const S = new Set(),
     walk = (r) => {

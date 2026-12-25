@@ -2531,6 +2531,14 @@ function engine() {
       if (mine.length !== 1) continue;
       for (const x of w) if (x !== mine[0] && !has(x)) s = s.replace(wayRe(x), mine[0]);
     }
+    {
+      const m = macros(A);
+      if (m[2]['↔']) s = s.replace(/<->/g, '↔');
+      if (m[2]['→']) s = s.replace(/(?<![|<])->|⊃/g, '→');
+      if (m[1]['¬']) s = s.replace(/[~!](?!=)/g, '¬');
+      if (m[1]['□']) s = s.replace(/\[\]/g, '□');
+      if (m[1]['◇']) s = s.replace(/<>(?!=)/g, '◇');
+    }
     if (!has('-') && !has('−') && has('neg') && A.ops.find((o) => o.name === 'neg').ar === 1)
       s = s
         .replace(/(?<=[A-Za-z0-9)₀-₉⁻¹])(\s*)[-−](?![>|1¹])/g, (m, a, i) => (has('+') ? ' + neg ' : m))
@@ -2539,6 +2547,22 @@ function engine() {
   }
 
   /* ---------- parsing ---------- */
+  // →, ↔, □, ◇ and ¬ can be used as abbreviations where they have one usual meaning: in Boolean algebras, and ¬ and ↔ in Heyting algebras
+  const macros = (A) =>
+    memo(A, 'mac', () => {
+      const has = (n, ar) => A.ops.some((o) => o.name === n && o.ar === ar),
+        T = (n, ...a) => ({ o: op(A, n), a }),
+        m = { 1: {}, 2: {} },
+        free = (n) => !A.ops.some((o) => o.name === n),
+        B = has('¬', 1) && has('∨', 2) && has('∧', 2) && A.n <= 64 && !!boolRed(A);
+      let imp = has('→', 2) ? (x, y) => T('→', x, y) : null;
+      if (!imp && B && free('→')) imp = m[2]['→'] = (x, y) => T('∨', T('¬', x), y);
+      if (imp && has('∧', 2) && free('↔')) m[2]['↔'] = (x, y) => T('∧', imp(x, y), imp(y, x));
+      if (has('→', 2) && has('0', 0) && free('¬') && A.n <= 64 && latRed(A)) m[1]['¬'] = (x) => T('→', x, T('0'));
+      if (B && has('◇', 1) && free('□')) m[1]['□'] = (x) => T('¬', T('◇', T('¬', x)));
+      if (B && has('□', 1) && free('◇')) m[1]['◇'] = (x) => T('¬', T('□', T('¬', x)));
+      return m;
+    });
   const INV = (A) => A.ops.find((o) => o.ar === 1 && /^(⁻¹|inv|neg|-|−)$/.test(o.name));
   function parseTerm(A, src) {
     let i = 0;
@@ -2556,8 +2580,12 @@ function engine() {
       return false;
     };
     const err = (m) => {
-      throw new Error(m);
-    };
+        throw new Error(m);
+      },
+      mac = (ar) => {
+        ws();
+        return macros(A)[ar][s[i]] || null;
+      };
     const sym = (ar) => {
       ws();
       for (const n of names) if (infix(n) && s.startsWith(n, i) && op(A, n).ar === ar) return n;
@@ -2597,6 +2625,11 @@ function engine() {
       if (u) {
         i += u.length;
         return { o: op(A, u), a: [factor()] };
+      }
+      const ab = mac(1);
+      if (ab) {
+        i++;
+        return ab(factor());
       }
       if (eat('(')) {
         const t = expr();
@@ -2655,12 +2688,15 @@ function engine() {
       let l = prim(),
         last = null;
       for (;;) {
-        const b = sym(2);
+        const b0 = sym(2),
+          ab = b0 ? null : mac(2),
+          b = b0 || (ab && s[i]);
         if (!b) return l;
         if (last && last !== b) err(`Add brackets where ${last} and ${b} meet.`);
         last = b;
         i += b.length;
-        l = { o: op(A, b), a: [l, prim()] };
+        const r = prim();
+        l = ab ? ab(l, r) : { o: op(A, b), a: [l, r] };
       }
     };
     const t = expr();
@@ -8081,15 +8117,14 @@ function engine() {
     }
     return { v: undefined, title, lines };
   };
-  RUN.conseq = (A, { D, src }) => {
+  RUN.conseq = (A, { D, src, cond }) => {
+    const Vs = cond ? allowed(A, 'cond', cond) : null,
+      only = cond ? `Atoms take only values with ${typed(A, cond)}. ` : '';
     const m = typed(A, src)
       .replace(/\|=|⇒|=>|⊢|\|-/g, '⊨')
       .split('⊨');
     if (m.length > 2) throw new Error('Use one ⊨ sign.');
-    const fs = (m.length === 2 ? m[0] : '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
+    const fs = pieces(m.length === 2 ? m[0] : ''),
       con = m[m.length - 1].trim();
     if (!con) throw new Error('Write a formula after ⊨.');
     const P = (s) => {
@@ -8108,7 +8143,7 @@ function engine() {
     [...pr, co].forEach(go);
     if (A.n ** vs.length > 5e6) throw new Error('Too many variables for this algebra.');
     const Ds = range(A.n).map((x) => D.includes(x)),
-      V = valuations(A.n, vs.length);
+      V = Vs ? valuations(Vs.length, vs.length).map((v) => v.map((i) => Vs[i])) : valuations(A.n, vs.length);
     let used = 0;
     for (const v of V) {
       const e = Object.fromEntries(vs.map((x, i) => [x, v[i]]));
@@ -8120,7 +8155,7 @@ function engine() {
           v: false,
           title: `${fs.join(', ')} ⊨ ${con}`,
           lines: [
-            `It fails in the model ${vs.map((x) => `${x} = ${lab(A, e[x])}`).join(', ') || 'without variables'}: ${pr.length ? 'the premises are true and ' : ''}${con} has the value ${lab(A, c)}, which is not in D = ${setL(A, D)}.`,
+            `${only}It fails in the model ${vs.map((x) => `${x} = ${lab(A, e[x])}`).join(', ') || 'without variables'}: ${pr.length ? 'the premises are true and ' : ''}${con} has the value ${lab(A, c)}, which is not in D = ${setL(A, D)}.`,
           ],
         };
     }
@@ -8128,11 +8163,12 @@ function engine() {
       v: true,
       title: `${fs.join(', ')} ⊨ ${con}`,
       lines: [
-        pr.length
-          ? used
-            ? `It holds in all ${plural(V.length, 'model')}; the premises are true in ${used} of them.`
-            : 'It holds, but only because the premises are never true together.'
-          : `The formula is valid: it takes only values in D = ${setL(A, D)}.`,
+        only +
+          (pr.length
+            ? used
+              ? `It holds in all ${plural(V.length, 'model')}; the premises are true in ${used} of them.`
+              : 'It holds, but only because the premises are never true together.'
+            : `The formula is valid: it takes only values in D = ${setL(A, D)}.`),
       ],
     };
   };
@@ -8153,6 +8189,20 @@ function engine() {
           ref,
         ],
       };
+    {
+      const S = guard(() =>
+        subs(A, 500).find((s) => s.length && s.length < n && !homs(A, subAlg(A, s), { first: true }).length),
+      );
+      if (S)
+        return {
+          v: false,
+          title,
+          lines: [
+            `Every free algebra on at least ${plural(S.length, 'generator')} has a homomorphism onto the subalgebra ${setL(A, S)}, but 𝔄 has no homomorphism to it, and so none to a free algebra. So some set of premises can hold in 𝔄 although no substitution makes all of them valid, and from it a rule with any conclusion preserves validity.`,
+            ref,
+          ],
+        };
+    }
     for (let k = 1; k <= Math.min(n, 4); k++) {
       let F;
       try {
@@ -9377,9 +9427,26 @@ function engine() {
   }
   // pairs of unary terms (ε, δ) with D = {a : ε(a) = δ(a) for every pair}
   function unaryPairs(A, D, cap) {
-    const n = A.n,
-      C = closure(Array(n).fill(A), [range(n)], { cap }),
-      g = new Map();
+    // a few terms are usually enough; what is found among them stays correct when the rest is cut off
+    let r = null;
+    for (const c of [Math.min(400, cap), cap]) {
+      r = unaryPairs1(A, D, c);
+      if (r.ok !== null) return r;
+    }
+    return r;
+  }
+  function unaryPairs1(A, D, cap) {
+    const n = A.n;
+    let C,
+      cut = false;
+    try {
+      C = closure(Array(n).fill(A), [range(n)], { cap });
+    } catch (e) {
+      if (!(e instanceof Cap)) throw e;
+      C = e.C;
+      cut = true;
+    }
+    const g = new Map();
     for (let i = 0; i < C.size; i++) {
       const v = C.at(i),
         k = v.filter((_, a) => D[a]).join();
@@ -9398,7 +9465,7 @@ function engine() {
           break;
         }
       }
-      if (!f) return { ok: false, a };
+      if (!f) return { ok: cut ? null : false, a };
       out.push(f);
     }
     return { ok: true, terms: out.map(([p, q]) => [term(C, A.ops, p[0], ['x']), term(C, A.ops, q[0], ['x'])]) };
@@ -9521,13 +9588,13 @@ function engine() {
     const diag = range(n * n).map((i) => i % n === ((i / n) | 0)),
       dl = binarySet(A, D, diag, cap),
       un = unaryPairs(A, D, cap);
-    const alg = dl.ok === false || !un.ok ? false : dl.ok === null ? null : true;
+    const alg = dl.ok === false || un.ok === false ? false : dl.ok === null || un.ok === null ? null : true;
     add(
       'Filter property (algebraizable)',
       alg,
       alg
         ? 'Meanings can be compared by formulas, and truth can be expressed by equations.'
-        : !un.ok
+        : un.ok === false
           ? `No set of unary equations separates D from ${lab(A, un.a)}.`
           : alg === false
             ? `No binary term, designated on the diagonal, is undesignated at (${lab(A, (dl.left[0] / n) | 0)}, ${lab(A, dl.left[0] % n)}).`
@@ -9853,6 +9920,1363 @@ function engine() {
     'uniform',
     'cep',
     ...Object.keys(SCOND).filter((k) => !['simple', 'si', 'indec', 'rigid', 'abelian', 'uniform', 'cep'].includes(k)),
+  ];
+  /* ---------- models, meaning algebras, theories and Lindenbaum algebras ---------- */
+  // A model gives each atom a value in 𝔄. Its meaning function is the homomorphism that this extends to, and its meaning algebra the range of that.
+  const ATOM = ['p', 'q', 'r', 's', 't', 'u', 'v', 'w'],
+    leaves = (t, s = []) => {
+      if (t.v !== undefined) {
+        if (!s.includes(t.v)) s.push(t.v);
+      } else t.a.forEach((x) => leaves(x, s));
+      return s;
+    };
+  const show = (t) => {
+    const go = (t) => {
+      if (t.v !== undefined) return t.v;
+      const { o, a } = t;
+      if (!a.length) return o.name;
+      if (o.ar === 2 && infix(o.name)) return `(${go(a[0])} ${o.name} ${go(a[1])})`;
+      if (o.ar === 1 && infix(o.name)) {
+        const x = go(a[0]);
+        return o.name === '′' ? (a[0].o && a[0].o.ar === 1 && a[0].o.name !== '′' ? `(${x})′` : x + '′') : o.name + x;
+      }
+      return `${o.name}(${a.map(go).join(', ')})`;
+    };
+    const s = go(t);
+    return t.o && t.o.ar === 2 && infix(t.o.name) ? s.slice(1, -1) : s;
+  };
+  const put = (t, e) => (t.v !== undefined ? e[t.v] || t : { o: t.o, a: t.a.map((x) => put(x, e)) });
+  const pieces = (s) => {
+    const r = [];
+    let d = 0,
+      c = '';
+    for (const x of s) {
+      if (/[({[]/.test(x)) d++;
+      if (/[)}\]]/.test(x)) d--;
+      if (/[,;\n]/.test(x) && d <= 0) {
+        r.push(c);
+        c = '';
+        d = 0;
+      } else c += x;
+    }
+    r.push(c);
+    return r.map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  };
+  const formula1 = (A, s) => {
+    const p = parseTerm(A, s);
+    if (/^[=≈]/.test(p.rest))
+      throw new Error(`“${s}” is an equation. A theory consists of formulas; write φ ↔ ψ if 𝔄 has such a connective.`);
+    if (p.rest) throw new Error(`Cannot read “${p.rest.slice(0, 10)}”.`);
+    return { s, t: p.t };
+  };
+  const theory = (A, src) => pieces(typed(A, src || '').replace(/^\s*Γ\s*=/, '')).map((s) => formula1(A, s));
+  // the values an atom may take: all, or those that satisfy a condition in one variable
+  const allowed = (A, mode, cond) => {
+    const all = range(A.n);
+    if (mode !== 'cond') return all;
+    const s = typed(A, cond || '').trim();
+    if (!s) throw new Error('Write a condition on the atoms, such as ¬¬x = x.');
+    const m = /^[a-z]\s*(?:∈|in\b)\s*(.*)$/.exec(s);
+    let r;
+    if (m)
+      r = [
+        ...new Set(
+          pieces(m[1]).map((e) => {
+            const i = A.labels ? A.labels.indexOf(e) : -1;
+            if (i >= 0) return i;
+            if (/^\d+$/.test(e) && +e < A.n) return +e;
+            throw new Error(`${e} is not an element of 𝔄.`);
+          }),
+        ),
+      ].sort((a, b) => a - b);
+    else {
+      const E = pieces(s).map((e) => parseEq(A, e));
+      if (new Set(E.flatMap((e) => e.vs)).size > 1)
+        throw new Error('The condition may use only one variable, which stands for any atom.');
+      r = all.filter((x) =>
+        E.every((e) => {
+          const v = { [e.vs[0]]: x };
+          return evalT(A, e.l, v) === evalT(A, e.r, v);
+        }),
+      );
+    }
+    if (!r.length) throw new Error('No element of 𝔄 satisfies this condition, so there would be no models.');
+    return r;
+  };
+  const autD = (A, D, Vs) => {
+    const d = new Set(D),
+      w = new Set(Vs);
+    return guard(() => homs(A, A, { inj: true, cap: 3e5 }), [range(A.n)]).filter((h) =>
+      range(A.n).every((x) => d.has(x) === d.has(h[x]) && w.has(x) === w.has(h[x])),
+    );
+  };
+  // all models in k atoms, or an error when there are too many
+  const modelsOf = (A, k, mode, Vs) => {
+    if (Vs.length ** k > (mode === 'gen' ? 3e4 : 2e5)) throw new Error('Too many valuations. Use fewer atoms.');
+    const L = valuations(Vs.length, k).map((v) => v.map((i) => Vs[i]));
+    if (mode !== 'gen') return L;
+    const m = new Map();
+    return L.filter((v) => {
+      const q = [...new Set(v)].sort((a, b) => a - b).join();
+      if (!m.has(q)) m.set(q, sg(A, v).length === A.n);
+      return m.get(q);
+    });
+  };
+  // one model from each class under the automorphisms of ⟨𝔄, D⟩, which change no truth and no kernel
+  const orbits = (A, L, G) => {
+    const n = A.n,
+      code = (v) => v.reduce((s, x) => s * n + x, 0),
+      seen = new Set(),
+      r = [];
+    for (const v of L) {
+      if (seen.has(code(v))) continue;
+      const o = new Set(G.map((h) => code(v.map((x) => h[x]))));
+      o.forEach((c) => seen.add(c));
+      r.push({ v, c: o.size });
+    }
+    return r;
+  };
+  const truth = (A, D, cap) => {
+    const n = A.n,
+      d = range(n).map((i) => D.includes(i)),
+      dl = binarySet(
+        A,
+        d,
+        range(n * n).map((i) => i % n === ((i / n) | 0)),
+        cap,
+      ),
+      un = unaryPairs(A, d, cap);
+    return { dl, un, v: dl.ok === false || un.ok === false ? false : dl.ok === null || un.ok === null ? null : true };
+  };
+  const quotL = (A, p, T) => {
+    const Q = quot(A, p);
+    Q.labels = range(A.n)
+      .filter((i) => p[i] === i)
+      .map((i) => T[i]);
+    return Q;
+  };
+  const sizes = (C) => {
+    const l = new Float64Array(C.size);
+    for (let i = 0; i < C.size; i++) l[i] = 1 + (C.args[i] || []).reduce((s, a) => s + l[a], 0);
+    return l;
+  };
+
+  /* the subalgebra C of 𝔄 is in Alg⊨ iff some separating set H of maps C → 𝔄 sends a generating set of C into the allowed values */
+  const inAlg = (A, C, Vs) => {
+    const ok = new Set(Vs),
+      H = homs(C, A, { cap: 2e5 }),
+      G0 = range(C.n);
+    let n = 0;
+    const gen = (G) => sg(C, G).length === C.n;
+    const go = (cls, G) => {
+      if (++n > 4000) throw new Cap(0);
+      let a = -1,
+        b = -1;
+      for (let i = 0; i < C.n && a < 0; i++)
+        if (cls[i] !== i) {
+          a = cls[i];
+          b = i;
+        }
+      if (a < 0) return true;
+      for (const h of H) {
+        if (h[a] === h[b]) continue;
+        const g = G.filter((x) => ok.has(h[x]));
+        if (
+          gen(g) &&
+          go(
+            meetP(
+              cls,
+              h.map((y, i) => h.indexOf(y)),
+            ),
+            g,
+          )
+        )
+          return true;
+      }
+      return false;
+    };
+    return (
+      gen(G0) &&
+      go(
+        range(C.n).map(() => 0),
+        G0,
+      )
+    );
+  };
+  // substitution properties and what they say about the class Alg⊨, for models that are not all valuations
+  const substRows = (A, D, mode, Vs, k, cap) => {
+    const n = A.n,
+      R = [],
+      ds = new Set(D),
+      L = (x) => lab(A, x);
+    if (mode === 'all') {
+      R.push(
+        row(
+          'Substitution properties',
+          true,
+          'Every valuation is a model, so replacing atoms by formulas always leads from a model to a model. Hence Alg⊨ = SP(𝔄).',
+          'UAL 3.3.10–3.3.12, 3.3.36',
+        ),
+      );
+      return { R, sem: true, con: true, syn: true };
+    }
+    let sem = null,
+      con = null,
+      syn = null,
+      top;
+    if (mode === 'cond') {
+      top = sg(A, Vs);
+      const sub = subAlg(A, top),
+        ok = new Set(Vs),
+        out = top.filter((x) => !ok.has(x));
+      sem = !out.length;
+      if (sem) {
+        con = syn = true;
+        R.push(
+          row(
+            'Semantical substitution property',
+            true,
+            'The values allowed for atoms form a subalgebra, so formulas take allowed values too.',
+            'UAL 3.3.10–3.3.11',
+          ),
+        );
+      } else {
+        const g = closure(
+            [A],
+            Vs.map((x) => [x]),
+            { cap: n + 1 },
+          ),
+          x = out[0],
+          used = [];
+        const go = (i) => {
+          if (g.from[i] < 0) {
+            if (!used.includes(i)) used.push(i);
+          } else g.args[i].forEach(go);
+        };
+        go(g.find([x]));
+        const nm = range(Vs.length).map(() => '');
+        used.forEach((u, i) => (nm[-1 - g.from[u]] = ATOM[i] || 'p' + lown(i + 1)));
+        const f = term(g, A.ops, g.find([x]), nm);
+        R.push(
+          row(
+            'Semantical substitution property',
+            false,
+            `${f} takes the value ${L(x)}${used.length ? ` when ${used.map((u, i) => `${ATOM[i] || 'p' + lown(i + 1)} = ${L(g.at(u)[0])}`).join(', ')}` : ''}, and no atom may have that value. So there is no model for replacing an atom by this formula.`,
+            'UAL 3.3.10–3.3.11',
+          ),
+        );
+        guard(() => {
+          const m = new Map(),
+            ix = top.map((_, i) => i).filter((i) => ok.has(top[i])),
+            bad = new Map(),
+            left = new Set(out.map((y) => top.indexOf(y)));
+          const C = closure(
+            top.map(() => A),
+            [top],
+            {
+              cap,
+              stop: (i, d, K) => {
+                const key = ix.map((c) => d[i * K + c]).join(),
+                  j = m.get(key);
+                if (j === undefined) {
+                  m.set(key, i);
+                  return false;
+                }
+                for (const c of [...left])
+                  if (d[i * K + c] !== d[j * K + c]) {
+                    left.delete(c);
+                    bad.set(c, [j, i]);
+                  }
+                return !left.size;
+              },
+            },
+          );
+          con = !left.size;
+          const tm = (i) => term(C, A.ops, i, ['p']);
+          R.push(
+            row(
+              'Conditional semantical substitution property',
+              con,
+              con
+                ? `The allowed values are exactly those elements of the meaning algebras that satisfy every equation in one atom that all models satisfy, such as ${bad.values().next().value.map(tm).join(' = ')}.`
+                : `${L(top[[...left][0]])} satisfies every equation in one atom that all models satisfy, but it is not an allowed value.`,
+              'UAL 3.3.14–3.3.16',
+            ),
+          );
+        }, 0);
+        if (con === null)
+          R.push(row('Conditional semantical substitution property', null, 'Undecided at this limit.', 'UAL 3.3.14'));
+        // syntactical: a formula valid in all models stays valid when its atoms take any value of a formula
+        for (let j = 1; j <= 3 && syn === null; j++) {
+          if (top.length ** j > 800) break;
+          const W = valuations(top.length, j).map((v) => v.map((i) => top[i])),
+            inn = W.map((v) => v.every((x) => ok.has(x))),
+            K = W.length,
+            o = range(K).sort((a, b) => inn[b] - inn[a]),
+            W2 = o.map((i) => W[i]),
+            m = inn.filter(Boolean).length;
+          let hit = -1;
+          const r = guard(() =>
+            closure(
+              W2.map(() => A),
+              range(j).map((c) => W2.map((v) => v[c])),
+              {
+                cap,
+                quiet: true,
+                stop: (i, d, K) => {
+                  for (let c = 0; c < m; c++) if (!ds.has(d[i * K + c])) return false;
+                  for (let c = m; c < K; c++)
+                    if (!ds.has(d[i * K + c])) {
+                      hit = c;
+                      return true;
+                    }
+                  return false;
+                },
+              },
+            ),
+          );
+          if (!r) break;
+          if (r.hit >= 0) {
+            syn = false;
+            const at = ATOM.slice(0, j),
+              f = term(r, A.ops, r.hit, at);
+            R.push(
+              row(
+                'Syntactical substitution property',
+                false,
+                `${f} is valid, but it has the value ${L(r.at(r.hit)[hit])} when ${at.map((p, c) => `${p} is replaced by a formula with the value ${L(W2[hit][c])}`).join(' and ')}.`,
+                'UAL 3.3.9',
+              ),
+            );
+          } else if (j >= top.length) syn = true;
+        }
+        if (syn !== false)
+          R.push(
+            row(
+              'Syntactical substitution property',
+              syn,
+              syn
+                ? 'Every valid formula stays valid when its atoms are replaced by formulas.'
+                : 'No failure was found among formulas with few atoms. That does not settle it.',
+              'UAL 3.3.9',
+            ),
+          );
+      }
+      if (sem)
+        R.push(
+          row(
+            'Alg⊨ is closed under subalgebras',
+            true,
+            'Alg⊨ = SP Algₘ, because the logic is substitutional.',
+            'UAL 3.3.36',
+          ),
+        );
+      else {
+        let bad = null;
+        const r = guard(() => {
+          for (const s of subs(sub, 500)) {
+            if (!s.length) continue;
+            const C = subAlg(
+              A,
+              s.map((i) => top[i]),
+            );
+            if (!inAlg(A, C, Vs)) {
+              bad = s.map((i) => top[i]);
+              break;
+            }
+          }
+          return true;
+        });
+        R.push(
+          bad
+            ? row(
+                'Alg⊨ is closed under subalgebras',
+                false,
+                `The subalgebra ${setL(A, bad)} of a meaning algebra is not in Alg⊨: it is not generated by elements that can be the values of atoms.`,
+                'UAL 3.3.44, where unary first-order logic has the same defect',
+                { algs: [{ ...strip(subAlg(A, bad)), name: 'Subalgebra outside Alg⊨' }] },
+              )
+            : row(
+                'Alg⊨ is closed under subalgebras',
+                null,
+                r
+                  ? 'Every subalgebra of a meaning algebra is in Alg⊨. Subalgebras of products were not checked.'
+                  : 'Undecided at this limit.',
+                'UAL 3.3.44–3.3.45',
+              ),
+        );
+      }
+    } else {
+      const Ss = guard(() => subs(A, 2000));
+      const pr = Ss && Ss.find((s) => s.length && s.length < n); // the models are the k-tuples that generate 𝔄
+      const L0 = modelsOf(A, k, 'all', Vs),
+        good = new Set(modelsOf(A, k, 'gen', Vs).map((v) => v.join())),
+        bad = L0.find((v) => !good.has(v.join()));
+      sem = !bad;
+      const at = ATOM.slice(0, k);
+      if (sem) {
+        con = syn = true;
+        R.push(
+          row(
+            'Semantical substitution property',
+            true,
+            `Every choice of ${k === 1 ? 'a value' : 'values'} generates 𝔄, so all valuations are models.`,
+            'UAL 3.3.10–3.3.11',
+          ),
+        );
+      } else {
+        R.push(
+          row(
+            'Semantical substitution property',
+            false,
+            `The values ${at.map((p, i) => `${p} = ${L(bad[i])}`).join(', ')} are values of formulas in some model, but they generate only ${setL(A, sg(A, bad))}. No model gives them to the atoms.`,
+            'UAL 3.3.10–3.3.11',
+          ),
+        );
+        guard(() => {
+          const G = autD(A, D, Vs),
+            O = orbits(A, L0, G),
+            o = [...O.filter((x) => good.has(x.v.join())), ...O.filter((x) => !good.has(x.v.join()))],
+            m = O.filter((x) => good.has(x.v.join())).length;
+          if (o.length > 900) throw new Cap(0);
+          const C = closure(
+              o.map(() => A),
+              range(k).map((j) => o.map((x) => x.v[j])),
+              { cap },
+            ),
+            f = new Map(),
+            l1 = new Set(range(o.length).slice(m)),
+            l2 = new Set(l1);
+          let e1 = null,
+            e2 = null;
+          for (let i = 0; i < C.size; i++) {
+            const q = i * C.k,
+              key = String.fromCharCode(...C.data.subarray(q, q + m)),
+              j = f.get(key);
+            if (j === undefined) f.set(key, i);
+            else
+              for (const c of [...l1])
+                if (C.data[q + c] !== C.data[j * C.k + c]) {
+                  l1.delete(c);
+                  e1 = e1 || [j, i];
+                }
+            let val = true;
+            for (let c = 0; c < m && val; c++) val = ds.has(C.data[q + c]);
+            if (val) for (const c of l2) if (!ds.has(C.data[q + c]) && !e2) e2 = [i, c];
+          }
+          const tm = (i) => term(C, A.ops, i, at);
+          con = !l1.size;
+          syn = !e2;
+          R.push(
+            row(
+              'Conditional semantical substitution property',
+              con,
+              con
+                ? `Each valuation that is not a model breaks an equation that all models satisfy, such as ${e1.map(tm).join(' = ')}.`
+                : `${at.map((p, i) => `${p} = ${L(o[[...l1][0]].v[i])}`).join(', ')} satisfies every equation that all models satisfy, but it is not a model.`,
+              'UAL 3.3.14–3.3.15',
+            ),
+          );
+          R.push(
+            row(
+              'Syntactical substitution property',
+              syn,
+              syn
+                ? `Every valid formula in ${at.join(', ')} stays valid when its atoms are replaced by such formulas.`
+                : `${tm(e2[0])} is valid, but it is not true when ${at.map((p, i) => `${p} is replaced by a formula with the value ${L(o[e2[1]].v[i])}`).join(' and ')}.`,
+              'UAL 3.3.9',
+            ),
+          );
+        }, 0);
+        if (con === null)
+          R.push(
+            row(
+              'Conditional semantical and syntactical substitution',
+              null,
+              'Undecided at this limit.',
+              'UAL 3.3.9, 3.3.14',
+            ),
+          );
+      }
+      const small = Ss && Ss.find((s) => s.length > 1 && s.length < n);
+      R.push(
+        row(
+          'Alg⊨ is closed under subalgebras',
+          small ? false : Ss ? true : null,
+          small
+            ? `Every algebra in Alg⊨ with more than one element maps onto 𝔄, so the subalgebra ${setL(A, small)} is not in it.`
+            : Ss
+              ? '𝔄 has no proper subalgebra with more than one element.'
+              : 'Undecided: too many subalgebras.',
+          'UAL 3.3.3, 3.3.36',
+        ),
+      );
+    }
+    return { R, sem, con, syn };
+  };
+
+  // finitely many simple algebras in an arithmetical variety: a subdirect product is the direct product of those with different kernels
+  const powN = (b, k) => (b ** k < 1e6 ? N0(b ** k) : b + [...String(k)].map((d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]).join(''));
+  const directSize = (A, reps, kinds, cap) => {
+    if (
+      reps.length > 400 ||
+      !kinds.every((x) => x.B.n === 1 || isSimple(x.B)) ||
+      !(boolRed(A) || guard(() => PIX(A, cap).ok))
+    )
+      return null;
+    const keep = [];
+    const same = (v, w) => {
+      const f = new Map(),
+        g = new Map(),
+        C = closure(
+          [A, A],
+          v.map((x, i) => [x, w[i]]),
+          {
+            cap: 1e5,
+            quiet: true,
+            stop: (i, d) => {
+              const a = d[2 * i],
+                b = d[2 * i + 1];
+              if ((f.has(a) && f.get(a) !== b) || (g.has(b) && g.get(b) !== a)) return true;
+              f.set(a, b);
+              g.set(b, a);
+              return false;
+            },
+          },
+        );
+      return C.hit < 0;
+    };
+    for (const r of reps)
+      if (r.S.length > 1 && !keep.some((s) => s.S.length === r.S.length && same(s.v, r.v))) keep.push(r);
+    const p = keep.reduce((s, r) => s * BigInt(r.S.length), 1n);
+    let e2 = 0,
+      x = p;
+    while (x > 1n && x % 2n === 0n) {
+      x /= 2n;
+      e2++;
+    }
+    return { k: keep.length, size: x === 1n && e2 >= 20 ? powN(2, e2) : p.toLocaleString('en') };
+  };
+
+  RUN.mean = (A, { D, k = 2, src = '', mode = 'all', cond = '', cap = 20000 }) => {
+    const G = theory(A, src),
+      Vs = allowed(A, mode, cond),
+      n = A.n,
+      ds = new Set(D),
+      at = [];
+    G.forEach((g) => leaves(g.t, at));
+    for (const p of ATOM) if (at.length < k && !at.includes(p)) at.push(p);
+    at.sort((a, b) => ATOM.indexOf(a) - ATOM.indexOf(b) || (a < b ? -1 : 1));
+    k = at.length;
+    const L = (x) => lab(A, x),
+      title = G.length ? `Lindenbaum algebra of {${G.map((g) => g.s).join(', ')}}` : 'Lindenbaum algebra of the logic',
+      env = (v) => Object.fromEntries(at.map((p, i) => [p, v[i]]));
+    const all = modelsOf(A, k, mode, Vs),
+      ms = all.filter((v) => {
+        const e = env(v);
+        return G.every((g) => ds.has(evalT(A, g.t, e)));
+      }),
+      Au = autD(A, D, Vs),
+      reps = orbits(A, ms, Au),
+      m = reps.length,
+      lines = [],
+      who = mode === 'all' ? plural(all.length, 'valuation') : plural(all.length, 'allowed valuation');
+    if (!all.length)
+      return {
+        v: null,
+        title,
+        lines: [
+          `There are no models in ${at.join(', ')}. ${mode === 'gen' ? `𝔄 is not generated by ${plural(k, 'element')}, so use more atoms.` : ''}`.trim(),
+        ],
+      };
+    lines.push(
+      G.length
+        ? `${ms.length === all.length ? 'All' : N0(ms.length)} of the ${who} of ${at.join(', ')} ${ms.length === 1 ? 'is a model' : 'are models'} of Γ.`
+        : `The models are the ${who} of ${at.join(', ')}.`,
+    );
+    if (!m)
+      return {
+        v: undefined,
+        title,
+        lines: [
+          ...lines,
+          'So Γ is inconsistent. Every formula follows from it, all formulas are identified, and the Lindenbaum algebra has one element.',
+        ],
+      };
+    const Ss = new Map();
+    for (const r of reps) {
+      r.S = sg(A, r.v);
+      const q = r.S.join();
+      if (!Ss.has(q)) Ss.set(q, { S: r.S, c: 0 });
+      Ss.get(q).c += r.c;
+    }
+    const kinds = [];
+    for (const x of Ss.values()) {
+      const B = subAlg(A, x.S),
+        f = kinds.find((y) => iso(y.B, B));
+      if (f) f.c += x.c;
+      else kinds.push({ B, S: x.S, c: x.c });
+    }
+    kinds.sort((a, b) => b.B.n - a.B.n);
+    const ml = `Meaning algebras, up to isomorphism: ${kinds
+      .slice(0, 6)
+      .map((x) => `${setL(A, x.S)} (${plural(x.c, 'model')})`)
+      .join(', ')}${kinds.length > 6 ? `, and ${kinds.length - 6} more` : ''}.`;
+    const malg = kinds
+      .slice(0, 8)
+      .map((x, i) => ({ ...strip(x.B), name: kinds.length === 1 ? 'Meaning algebra' : `Meaning algebra ${i + 1}` }));
+    if (m > 3000)
+      return {
+        v: null,
+        title,
+        lines: [...lines, ml, 'There are too many models to build the Lindenbaum algebra from them. Use fewer atoms.'],
+        algs: malg,
+      };
+    let C;
+    try {
+      C = closure(
+        reps.map(() => A),
+        range(k).map((j) => reps.map((r) => r.v[j])),
+        { cap },
+      );
+    } catch (e) {
+      if (!(e instanceof Cap)) throw e;
+      const big = directSize(A, reps, kinds, cap),
+        fp = big ? truthOn(A, D, mode, Vs, cap) : null;
+      return {
+        v: big ? undefined : null,
+        title,
+        lines: [
+          ...lines,
+          ml,
+          ...(big
+            ? [
+                `The Lindenbaum algebra has ${big.size} elements, too many to list. These meaning algebras are simple and V(𝔄) is arithmetical, so it is the direct product of the ${big.k} that belong to models with different kernels.`,
+                ...(fp.v
+                  ? [
+                      `Its congruences match the theories, so there are ${powN(2, big.k)} theories in these atoms${G.length ? ' that contain Γ' : ''}. Adding formulas to Γ makes the algebra smaller.`,
+                    ]
+                  : ['Adding formulas to Γ makes the algebra smaller.']),
+              ]
+            : [
+                `The Lindenbaum algebra has ${e.late ? 'at least' : 'more than'} ${N0(e.cap)} elements. The search stopped there. Adding formulas to Γ makes it smaller.`,
+              ]),
+        ],
+        algs: malg,
+      };
+    }
+    const N = C.size,
+      X = C.data,
+      ext = [],
+      len = sizes(C),
+      lim = N * m <= 3e6;
+    let nt = 0;
+    for (let i = 0; i < N; i++) {
+      let ok = true;
+      if (lim) {
+        let b = 0n;
+        for (let c = 0; c < m; c++)
+          if (ds.has(X[i * m + c])) b |= 1n << BigInt(c);
+          else ok = false;
+        ext.push(b);
+      } else for (let c = 0; c < m && ok; c++) ok = ds.has(X[i * m + c]);
+      if (ok) nt++;
+    }
+    const T = range(Math.min(N, 300)).map((i) => term(C, A.ops, i, at, 160)),
+      small = N <= 200 && A.ops.every((o) => N ** o.ar <= 3e5),
+      alg = small
+        ? {
+            ...strip(
+              closureAlg(
+                A,
+                C,
+                G.length
+                  ? `Lindenbaum algebra of ${G.map((g) => g.s).join(', ')}`
+                  : `Lindenbaum algebra, ${plural(k, 'atom')}`,
+              ),
+            ),
+            labels: N <= 80 ? T : undefined,
+          }
+        : null;
+    if (alg && alg.name.length > 60) alg.name = 'Lindenbaum algebra of Γ';
+    lines.push(
+      `The Lindenbaum algebra F/∼ has ${plural(N, 'element')}. Two formulas are identified when they have the same value in every model${G.length ? ' of Γ' : ''}. ${nt === 0 ? 'No formula is ' + (G.length ? 'a consequence of Γ' : 'valid') + '.' : nt === 1 ? `The ${G.length ? 'consequences of Γ' : 'valid formulas'} form one of the elements.` : `${N0(nt)} of the elements consist of ${G.length ? 'consequences of Γ' : 'valid formulas'}.`}`,
+      ml,
+    );
+    lines.push(
+      m === 1
+        ? 'All models agree up to an automorphism, so F/∼ is isomorphic to their meaning algebra.'
+        : `F/∼ is a subdirect product of these meaning algebras: the projection that belongs to a model takes the class of a formula to its value there (UAL 3.3.5).`,
+    );
+    // which formulas each model makes true, and which it identifies
+    const rows = [];
+    const fp = truthOn(A, D, mode, Vs, cap);
+    rows.push(
+      row(
+        'Filter property',
+        fp.v,
+        fp.v
+          ? 'Equality of meanings can be expressed by formulas, and truth by equations. So theories and the matching congruences of F/∼ determine each other.'
+          : fp.v === false
+            ? 'Formulas cannot express equality of meanings together with equations expressing truth, so theories and congruences of F/∼ need not match.'
+            : 'Undecided at this limit.',
+        'UAL 3.3.18, 3.3.20',
+        {
+          terms: fp.v
+            ? [
+                ...fp.dl.terms.map((t, i) => `x Δ${fp.dl.terms.length > 1 ? sub(i) : ''} y = ${t}`),
+                ...fp.un.terms.map(
+                  ([e, d], i) =>
+                    `${fp.un.terms.length > 1 ? `ε${sub(i)}` : 'ε'}(x) = ${e},  ${fp.un.terms.length > 1 ? `δ${sub(i)}` : 'δ'}(x) = ${d}`,
+                ),
+              ]
+            : [],
+        },
+      ),
+    );
+    const sr = substRows(A, D, mode, Vs, k, cap);
+    rows.push(...sr.R);
+    const kind = fp.v && sr.sem ? 'algebraizable' : fp.v && sr.con ? 'conditionally algebraizable' : null;
+    if (kind || (fp.v && sr.syn)) {
+      const w = [kind, fp.v && sr.syn ? 'nice' : null].filter(Boolean),
+        all3 = [
+          ['algebraizable', 'it has the filter property and the semantical substitution property'],
+          ['conditionally algebraizable', 'it has the filter property and the conditional substitution property'],
+          ['nice', 'it has the filter property and the syntactical substitution property'],
+        ];
+      rows.push(
+        row(
+          `In the terms of the book: ${w.join(' and ')}`,
+          undefined,
+          w
+            .map(
+              (x) => `${x === 'nice' ? 'Nice' : x[0].toUpperCase() + x.slice(1)}: ${all3.find((y) => y[0] === x)[1]}.`,
+            )
+            .join(' '),
+          'UAL 3.4.1',
+        ),
+      );
+    }
+    let th = null;
+    if (lim) {
+      const best = new Map();
+      for (let i = 0; i < N; i++) {
+        const b = best.get(ext[i]);
+        if (b === undefined || len[i] < len[b]) best.set(ext[i], i);
+      }
+      const gens = [...best.keys()],
+        full = (1n << BigInt(m)) - 1n,
+        cl = new Set([full]),
+        q = [full];
+      let over = false;
+      for (let i = 0; i < q.length && !over; i++)
+        for (const g of gens) {
+          const x = q[i] & g;
+          if (!cl.has(x)) {
+            if (cl.size >= 3000) {
+              over = true;
+              break;
+            }
+            cl.add(x);
+            q.push(x);
+          }
+        }
+      const pc = (b) => {
+          let c = 0;
+          while (b) {
+            b &= b - 1n;
+            c++;
+          }
+          return c;
+        },
+        one = new Set(range(m).map((c) => gens.filter((g) => (g >> BigInt(c)) & 1n).reduce((x, g) => x & g, full)));
+      th = { n: q.length, over };
+      lines.push(
+        `${over ? 'There are more than 3,000 theories' : q.length === 1 ? 'There is one theory' : `There are ${N0(q.length)} theories`} in these atoms${G.length ? ' that contain Γ' : ''}${q.includes(0n) && q.length > 1 ? ', the inconsistent one included' : ''}. ${one.size === 1 ? 'One of them is' : `${one.size} of them are`} the set of all formulas true in ${one.size === 1 ? 'a' : 'some'} single model.`,
+      );
+      if (!over && q.length <= 90 && N * q.length * m <= 3e7) {
+        const key = (i, cs) => {
+            let s = '';
+            for (const c of cs) s += String.fromCharCode(X[i * m + c] + 33);
+            return s;
+          },
+          items = q.map((e) => {
+            const cs = range(m).filter((c) => (e >> BigInt(c)) & 1n),
+              f = new Map(),
+              p = [];
+            let t = 0;
+            for (let i = 0; i < N; i++) {
+              const s = key(i, cs);
+              if (!f.has(s)) f.set(s, i);
+              p.push(f.get(s));
+              if ((ext[i] & e) === e) t++;
+            }
+            let ax = [];
+            if (e !== full) {
+              const b = best.get(e);
+              if (b !== undefined) ax = [b];
+              else {
+                let cur = full;
+                while (cur !== e) {
+                  let bg = null,
+                    bk = null;
+                  for (const g of gens)
+                    if ((g & e) === e) {
+                      const x = cur & g;
+                      if (x === cur) continue;
+                      const s = [pc(x), len[best.get(g)]];
+                      if (!bk || s[0] < bk[0] || (s[0] === bk[0] && s[1] < bk[1])) {
+                        bk = s;
+                        bg = g;
+                      }
+                    }
+                  ax.push(best.get(bg));
+                  cur &= bg;
+                }
+              }
+            }
+            return {
+              e,
+              ax: ax.map((i) => term(C, A.ops, i, at, 160)),
+              mods: cs.reduce((s, c) => s + reps[c].c, 0),
+              t,
+              size: f.size,
+              one: one.has(e),
+              p,
+            };
+          });
+        items.sort((a, b) => a.t - b.t || b.mods - a.mods);
+        const lat = lattice(items, (a, b) => (a.e & b.e) === b.e),
+          same = new Map();
+        let twin = null;
+        items.forEach((x, i) => {
+          const s = x.p.join();
+          if (same.has(s)) twin = twin || [same.get(s), i];
+          else same.set(s, i);
+        });
+        if (twin && fp.v !== true)
+          rows.push(
+            row(
+              'Different theories can identify the same formulas',
+              undefined,
+              `Adding ${items[twin[1]].ax.join(', ')} ${items[twin[0]].ax.length ? `and adding ${items[twin[0]].ax.join(', ')} give` : 'gives a new theory but'} the same quotient of F/∼.`,
+              'UAL 3.3.20',
+            ),
+          );
+        const cg = alg && N <= 64 ? guard(() => cons(alg, 3000).length) : null;
+        if (cg !== null) {
+          const ker = new Map(
+              range(m).map((c) => {
+                const f = new Map(),
+                  p = range(N).map((i) => {
+                    const v = X[i * m + c];
+                    if (!f.has(v)) f.set(v, i);
+                    return f.get(v);
+                  });
+                return [p.join(), p];
+              }),
+            ),
+            R = new Map([[Array(N).fill(0).join(), Array(N).fill(0)]]),
+            qq = [...R.values()];
+          for (let i = 0; i < qq.length && R.size <= 3000; i++)
+            for (const p of ker.values()) {
+              const x = meetP(qq[i], p),
+                s = x.join();
+              if (!R.has(s)) {
+                R.set(s, x);
+                qq.push(x);
+              }
+            }
+          const rel = R.size,
+            all1 = cg === 1;
+          if (rel <= 3000)
+            rows.push(
+              row(
+                'Every congruence of F/∼ comes from a theory',
+                cg === same.size,
+                `F/∼ has ${plural(cg, 'congruence')}. ${rel === cg ? (all1 ? 'It is' : 'Each is') : `${rel} of them ${rel === 1 ? 'is' : 'are'}`} ∼ for some set of models${same.size === rel ? (twin ? ', and each comes from a theory, but not always from only one' : `, and ${all1 || rel === 1 ? 'it belongs' : 'each of these belongs'} to exactly one theory`) : `, but only ${same.size} for the set of all models of a theory`}.${rel < cg && sr.con ? ' The quotients by the rest are not in Alg⊨.' : ''}`,
+                'UAL 3.3.3, 3.3.20',
+              ),
+            );
+        }
+        th = {
+          n: q.length,
+          names: items.map((x) => (x.ax.length ? x.ax.join(', ') : G.length ? 'Γ' : 'no axioms')),
+          up: lat.up,
+          rank: lat.rank,
+          ji: [],
+          mi: [],
+          N: items.length,
+          items: items.map((x) => ({
+            ax: x.ax,
+            mods: x.mods,
+            t: x.t,
+            size: x.size,
+            one: x.one,
+            ...(alg && N <= 64 ? { p: x.p } : {}),
+          })),
+        };
+      }
+    }
+    const mt = {
+        atoms: at,
+        all: m,
+        rows: reps.slice(0, 40).map((r) => ({ v: r.v.map(L), S: setL(A, r.S), c: r.c })),
+        t: lim ? reps.slice(0, 40).map((_, c) => ext.reduce((s, b) => s + Number((b >> BigInt(c)) & 1n), 0)) : null,
+      },
+      wide = m <= 8;
+    const el = {
+      rows: range(Math.min(N, 64)).map((i) => ({
+        f: T[i],
+        ...(wide ? { v: range(m).map((c) => L(X[i * m + c])) } : {}),
+        t: lim ? ext[i] === (1n << BigInt(m)) - 1n : undefined,
+      })),
+      all: N,
+    };
+    return {
+      v: undefined,
+      title,
+      lines,
+      rows,
+      mean: { mt, el, th, gamma: G.length > 0, k, src: G.map((g) => g.s).join(', ') },
+      ...(alg ? { alg } : {}),
+      algs: malg,
+    };
+  };
+  // the filter property only matters for values that formulas can take
+  const truthOn = (A, D, mode, Vs, cap) => {
+    const S = mode === 'cond' ? sg(A, Vs) : null;
+    if (!S || S.length === A.n) return truth(A, D, cap);
+    const B = subAlg(A, S);
+    return truth(
+      B,
+      range(S.length).filter((i) => D.includes(S[i])),
+      cap,
+    );
+  };
+
+  // the way back: a theory whose Lindenbaum algebra is 𝔅, with one atom for each element of a generating set
+  RUN.theoryOf = (A, { D, B, cap = 20000 }) => {
+    const title = `A theory for ${B.name}`,
+      no = (l) => ({ v: null, title, lines: l });
+    if (!similar(A, B)) return no(['𝔄 and 𝔅 must have operations of the same arities, in the same order.']);
+    const H = homs(B, A),
+      s = separate(B, H),
+      ds = new Set(D);
+    if (s) {
+      const p = range(B.n).map((x) => range(B.n).find((y) => H.every((h) => h[x] === h[y]))),
+        Q = quot(B, p),
+        t = nbl(p);
+      return {
+        v: false,
+        title,
+        lines: [
+          `Let 𝔅 be ${B.name}. It is not a Lindenbaum algebra of this logic. ${H.length ? `${plural(H.length, 'homomorphism')} to 𝔄 ${H.length === 1 ? 'exists, and it does' : 'exist, and none of them'} ${H.length === 1 ? 'not separate' : 'separates'} ${lab(B, s[0])} from ${lab(B, s[1])}` : 'It has no homomorphism to 𝔄'}, so it is not in SP(𝔄) = Alg⊨.`,
+          t > 1
+            ? `Its largest quotient in Alg⊨ has ${plural(t, 'element')}.`
+            : 'Its only quotient in Alg⊨ is the trivial one.',
+        ],
+        ...(t > 1 ? { alg: { ...strip(Q), name: B.name + ', largest quotient in Alg⊨' } } : {}),
+      };
+    }
+    if (B.n === 1) return { v: true, title, lines: ['It has one element, so it belongs to the inconsistent theory.'] };
+    const g = genset(B),
+      k = g.length,
+      at = k <= 8 ? ATOM.slice(0, k) : range(k).map((i) => 'p' + lown(i + 1)),
+      n = A.n,
+      K = new Set(H.map((h) => g.map((x) => h[x]).join())),
+      dB = range(B.n).filter((b) => H.every((h) => ds.has(h[b]))),
+      head = `Let 𝔅 be ${B.name}. ${!k ? 'It is generated by constants, so no atoms are needed' : at.every((p, i) => p === lab(B, g[i])) ? `Its generators ${at.join(', ')} are taken as the atoms` : `Take an atom for each generator: ${at.map((p, i) => `${p} for ${lab(B, g[i])}`).join(', ')}`}. Among all valuations, ${H.length === 1 ? 'the only model is then the homomorphism from 𝔅 to 𝔄' : `the models are then the ${N0(H.length)} homomorphisms from 𝔅 to 𝔄`}.`,
+      cons1 = `The consequences of Γ are the formulas whose value in 𝔅 lies in ${setL(B, dB)}.`;
+    if (n ** k > 2e5) return no([head, 'There are too many valuations to look for axioms.']);
+    const V = valuations(n, k),
+      Au = autD(A, D, range(n)),
+      O = orbits(A, V, Au),
+      yes = O.map((o) => K.has(o.v.join())),
+      bad = range(O.length).filter((i) => !yes[i]);
+    if (!bad.length)
+      return {
+        v: true,
+        title,
+        lines: [
+          head,
+          'Every valuation is such a model, so Γ is empty: 𝔅 is the Lindenbaum algebra of the logic itself.',
+          cons1,
+        ],
+        back: { k, src: '' },
+      };
+    const fin = (ax, extra = [], how = '') => ({
+      v: true,
+      title,
+      lines: [
+        head,
+        `Γ consists of ${ax.length === 1 ? 'this formula' : `these ${ax.length} formulas`}.${how} 𝔅 is its Lindenbaum algebra.`,
+        cons1,
+        ...extra,
+      ],
+      terms: ax,
+      back: { k, src: ax.join(', ') },
+    });
+    let C = null;
+    if (O.length <= 3000)
+      C = guard(() =>
+        closure(
+          O.map(() => A),
+          range(k).map((j) => O.map((o) => o.v[j])),
+          { cap },
+        ),
+      );
+    if (C) {
+      const m = O.length,
+        len = sizes(C),
+        good = [];
+      for (let i = 0; i < C.size; i++) {
+        let ok = true;
+        for (let c = 0; c < m && ok; c++) if (yes[c] && !ds.has(C.data[i * m + c])) ok = false;
+        if (!ok) continue;
+        const out = [];
+        for (const c of bad) if (!ds.has(C.data[i * m + c])) out.push(c);
+        if (out.length) good.push([i, out]);
+      }
+      good.sort((a, b) => b[1].length - a[1].length || len[a[0]] - len[b[0]]);
+      let left = new Set(bad);
+      const ax = [];
+      while (left.size) {
+        let bg = null,
+          bn = 0;
+        for (const x of good) {
+          if (x[1].length < bn) break;
+          let c = 0;
+          for (const y of x[1]) if (left.has(y)) c++;
+          if (c > bn || (c === bn && c && len[x[0]] < len[bg[0]])) {
+            bn = c;
+            bg = x;
+          }
+        }
+        if (!bg) break;
+        ax.push(bg);
+        bg[1].forEach((y) => left.delete(y));
+      }
+      // drop axioms that the others make superfluous
+      for (let i = ax.length - 1; i >= 0; i--) {
+        const u = new Set(ax.filter((_, j) => j !== i).flatMap((x) => x[1]));
+        if (ax[i][1].every((y) => u.has(y) || left.has(y))) ax.splice(i, 1);
+      }
+      const T = ax.map((x) => term(C, A.ops, x[0], at));
+      if (!left.size) return fin(T);
+      const M = O.filter((o, i) => yes[i] || left.has(i)),
+        E = closure(
+          M.map(() => A),
+          range(k).map((j) => M.map((o) => o.v[j])),
+          { cap },
+        );
+      return {
+        v: E.size === B.n ? true : false,
+        title,
+        lines: [
+          head,
+          `No set of formulas has exactly these models, because the logic cannot express equality of meanings. The strongest theory true in all of them also has other models, ${E.size === B.n ? `but its Lindenbaum algebra is still 𝔅` : `and its Lindenbaum algebra has ${plural(E.size, 'element')} instead of ${B.n}`}.`,
+          cons1,
+        ],
+        terms: T,
+        ...(E.size === B.n ? { back: { k, src: T.join(', ') } } : {}),
+      };
+    }
+    // too many formulas to list: say with Δ that the operations of 𝔅 have the values they have
+    const f = truth(A, D, cap);
+    if (!f.dl.ok)
+      return no([
+        head,
+        'The formulas in these atoms are too many to list, and equality of meanings could not be expressed by formulas at this limit.',
+      ]);
+    const R = closure(
+        [B],
+        g.map((x) => [x]),
+        { cap: B.n + 1 },
+      ),
+      tm = (x) => term(R, B.ops, R.find([x]), at),
+      dt = f.dl.terms.map((t) => parseTerm(A, t).t),
+      left = new Set(bad),
+      ax = [];
+    for (let i = 0; i < B.ops.length && left.size; i++) {
+      const o = B.ops[i];
+      for (const a of valuations(B.n, o.ar)) {
+        if (!left.size) break;
+        const l = { o: A.ops[i], a: a.map((x) => parseTerm(A, tm(x)).t) },
+          r = parseTerm(A, tm(ev(B, o, a))).t;
+        if (show(l) === show(r)) continue;
+        for (const d of dt) {
+          const q = put(d, { x: l, y: r }),
+            out = [...left].filter((c) => !ds.has(evalT(A, q, Object.fromEntries(at.map((p, j) => [p, O[c].v[j]])))));
+          if (out.length) {
+            ax.push(show(q));
+            out.forEach((c) => left.delete(c));
+          }
+        }
+      }
+    }
+    if (left.size) return no([head, 'No axioms were found at this limit.']);
+    return fin(ax, [], ' They say which values the operations have, and shorter axioms may exist.');
+  };
+
+  // Theorem 3.3.23: a consequence as quasi-equations in 𝔄, and a quasi-equation as consequences
+  RUN.transl = (A, { D, src, cap = 20000 }) => {
+    const s = typed(A, src)
+        .replace(/\|=|⊢|\|-/g, '⊨')
+        .replace(/=>|⟹/g, '⇒')
+        .trim(),
+      f = truth(A, D, cap),
+      ds = new Set(D),
+      bin = f.dl.ok ? f.dl.terms.map((t) => parseTerm(A, t).t) : null,
+      un = f.un.ok ? f.un.terms.map((p) => p.map((t) => parseTerm(A, t).t)) : null;
+    const test = (vs, pre, con) => {
+        if (A.n ** vs.length > 2e6) throw new Error('Too many variables for this algebra.');
+        for (const v of valuations(A.n, vs.length)) {
+          const e = Object.fromEntries(vs.map((x, i) => [x, v[i]]));
+          if (pre.every((p) => p(e)) && !con.every((p) => p(e)))
+            return vs.map((x) => `${x} = ${lab(A, e[x])}`).join(', ') || 'the only model';
+        }
+        return null;
+      },
+      E =
+        ([l, r]) =>
+        (e) =>
+          evalT(A, l, e) === evalT(A, r, e),
+      F = (t) => (e) => ds.has(evalT(A, t, e)),
+      eqs = ([l, r]) => `${show(l)} = ${show(r)}`;
+    const verdict = (a, b) =>
+      a === null && b === null
+        ? 'Both hold.'
+        : a !== null && b !== null
+          ? `Both fail, for example at ${a}.`
+          : 'The two sides disagree. Please report this.';
+    if (s.includes('⊨')) {
+      const m = s.split('⊨');
+      if (m.length > 2) throw new Error('Use one ⊨ sign.');
+      if (!m[1].trim()) throw new Error('Write a formula after ⊨.');
+      const P = pieces(m[0]).map((x) => formula1(A, x)),
+        c = formula1(A, m[1].trim()),
+        title = `${P.map((p) => p.s).join(', ')} ⊨ ${c.s}`.trim();
+      if (f.un.ok === null)
+        return {
+          v: null,
+          title: 'Translation of ' + title,
+          lines: ['Whether equations can express truth here is undecided at this limit.'],
+        };
+      if (!un)
+        return {
+          v: null,
+          title: 'Translation of ' + title,
+          lines: [
+            `Truth cannot be expressed by equations here: no equations in one variable separate D from ${lab(A, f.un.a)}.`,
+          ],
+        };
+      const vs = [];
+      [...P, c].forEach((p) => leaves(p.t, vs));
+      const at = (t) => un.map((p) => p.map((u) => put(u, { x: t }))),
+        pre = P.flatMap((p) => at(p.t)),
+        con = at(c.t),
+        x = test(
+          vs,
+          P.map((p) => F(p.t)),
+          [F(c.t)],
+        ),
+        y = test(vs, pre.map(E), con.map(E));
+      return {
+        v: x === null,
+        title: 'Translation of ' + title,
+        lines: [
+          `A formula φ is true exactly when ${un.map(([e, d]) => `${show(put(e, { x: { v: 'φ' } }))} = ${show(put(d, { x: { v: 'φ' } }))}`).join(' and ')}. So the consequence says that 𝔄 satisfies ${pre.length ? (con.length === 1 ? 'this quasi-equation' : 'these quasi-equations') : con.length === 1 ? 'this equation' : 'these equations'} (UAL 3.3.23).`,
+          verdict(x, y),
+        ],
+        terms: con.map((q) => (pre.length ? pre.map(eqs).join(' and ') + ' ⇒ ' : '') + eqs(q)),
+      };
+    }
+    const m = s.split('⇒');
+    if (m.length > 2) throw new Error('Use one ⇒ sign.');
+    const P = m.length === 2 ? pieces(m[0].replace(/\band\b|&&/g, ',')).map((x) => parseEq(A, x)) : [],
+      c = parseEq(A, m[m.length - 1]),
+      title = `${P.map((p) => eqs([p.l, p.r])).join(', ')}${P.length ? ' ⇒ ' : ''}${eqs([c.l, c.r])}`;
+    if (!bin)
+      return {
+        v: null,
+        title: 'Translation of ' + title,
+        lines: ['Equality of meanings cannot be expressed by formulas here, or not at this limit.'],
+      };
+    const vs = [];
+    [...P, c].forEach((p) => {
+      leaves(p.l, vs);
+      leaves(p.r, vs);
+    });
+    const d = (p) => bin.map((t) => put(t, { x: p.l, y: p.r })),
+      pre = P.flatMap(d),
+      con = d(c),
+      x = test(
+        vs,
+        P.map((p) => E([p.l, p.r])),
+        [E([c.l, c.r])],
+      ),
+      y = test(vs, pre.map(F), con.map(F));
+    return {
+      v: x === null,
+      title: 'Translation of ' + title,
+      lines: [
+        `Two formulas φ and ψ have the same meaning exactly when ${bin.map((t) => show(put(t, { x: { v: 'φ' }, y: { v: 'ψ' } }))).join(' and ')} ${bin.length === 1 ? 'is' : 'are'} true. So the ${P.length ? 'quasi-equation' : 'equation'} holds in 𝔄 exactly when ${con.length === 1 ? 'this consequence holds' : 'these consequences hold'} in the logic (UAL 3.3.23).`,
+        verdict(x, y),
+      ],
+      terms: con.map((q) => `${pre.map(show).join(', ')} ⊨ ${show(q)}`.trim()),
+    };
+  };
+  // the elements that satisfy equations in one variable
+  const solutions = (A, src) => {
+    const E = pieces(typed(A, src)).map((e) => parseEq(A, e));
+    if (!E.length) throw new Error('Write an equation in one variable, such as x = 1.');
+    if (new Set(E.flatMap((e) => e.vs)).size > 1) throw new Error('Use only one variable.');
+    return range(A.n).filter((x) =>
+      E.every((e) => {
+        const v = { [e.vs[0]]: x };
+        return evalT(A, e.l, v) === evalT(A, e.r, v);
+      }),
+    );
+  };
+  // known logics: [name, example, designated elements, note, {cond, conn}]
+  const LOGICS = [
+    [
+      'Classical',
+      [
+        [
+          'Classical propositional logic',
+          'Boolean algebra, 2 elements',
+          ['1'],
+          'A model gives every atom a truth value. The only meaning algebra is 𝔄 itself, and Alg⊨ is the class of all Boolean algebras (UAL 5.1.2). In formulas you can write p → q and p ↔ q.',
+        ],
+        [
+          'Classical logic over two worlds',
+          'Boolean algebra, 4 elements',
+          ['1'],
+          'A model gives every atom a set of worlds, and a formula is true when it holds at both worlds. Now 𝔄 and {0, 1} are the meaning algebras, but Alg⊨ is again the class of all Boolean algebras (UAL 5.1.3).',
+        ],
+      ],
+    ],
+    [
+      'Modal',
+      [
+        [
+          'S5 over two worlds',
+          'S5, cluster of 2',
+          ['1'],
+          'A formula is true in a model when it holds at every world, so ⊨ is the global consequence relation. For one atom, two worlds are enough to get the Lindenbaum algebra of S5 itself, which has 16 elements.',
+        ],
+        [
+          'S4 over a chain of three worlds',
+          'S4, chain of 3',
+          ['1'],
+          'A formula is true in a model when it holds at every world, so ⊨ is the global consequence relation. In formulas you can write □ for ¬◇¬.',
+        ],
+        [
+          'Provability logic GL over a chain of three worlds',
+          'GL, chain of 3',
+          ['1'],
+          'A formula is true in a model when it holds at every world, so ⊨ is the global consequence relation. In formulas you can write □ for ¬◇¬.',
+        ],
+      ],
+    ],
+    [
+      'Intuitionistic',
+      [
+        [
+          'Gödel logic G₃',
+          'Heyting chain of 3',
+          ['2'],
+          'The truth values are 0, 1 and 2, and only 2 counts as true. In formulas you can write ¬p for p → 0.',
+          { conn: '→' },
+        ],
+        [
+          'Intuitionistic logic over the fork',
+          'Heyting algebra 2² ⊕ 1',
+          ['1'],
+          'The values are the upward closed sets of a frame with one root and two leaves. In formulas you can write ¬p for p → 0.',
+          { conn: '→' },
+        ],
+        [
+          'Inquisitive logic over two worlds',
+          'Heyting algebra 2² ⊕ 1',
+          ['1'],
+          'Atoms take only values with ¬¬x = x, and other formulas need not. So ¬¬p → p is valid for atoms only, and valid formulas are not closed under substitution.',
+          { cond: '¬¬x = x', conn: '→' },
+        ],
+      ],
+    ],
+    [
+      'Many-valued',
+      [
+        [
+          'Łukasiewicz logic Ł₃',
+          'Łukasiewicz logic Ł₃',
+          ['1'],
+          'Three truth values, with p → q equal to 1 when p ≤ q. The formula (p ∧ ¬p) → (q ∨ ¬q) is valid and has no interpolant (UAL 4.4.13).',
+          { conn: '→' },
+        ],
+        [
+          'Strong Kleene logic K₃',
+          'Kleene algebra K₃',
+          ['1'],
+          'The third value ½ means “undefined”, and only 1 counts as true.',
+        ],
+        [
+          'Logic of paradox LP',
+          'Kleene algebra K₃',
+          ['½', '1'],
+          'The same tables as K₃, but ½ means “both true and false” and counts as true.',
+        ],
+        [
+          'Belnap–Dunn logic',
+          'De Morgan algebra, 4 elements',
+          ['b', '1'],
+          'The values are false, neither, both and true. Both and true are designated.',
+        ],
+        [
+          'Relevant logic RM₃',
+          'Sugihara chain S₃',
+          ['0', '1'],
+          'The three-element Sugihara matrix, with 0 and 1 designated.',
+          { conn: '→' },
+        ],
+        [
+          'Nelson’s logic N₃',
+          'Nelson algebra N₃',
+          ['1'],
+          'Constructive logic with strong negation, on three values.',
+          { conn: '→' },
+        ],
+        ['Weak Kleene logic', 'Weak Kleene WK₃', ['1'], 'The third value u is contagious, and only 1 counts as true.'],
+        ['Paraconsistent weak Kleene logic', 'Weak Kleene WK₃', ['u', '1'], 'The same tables, but u counts as true.'],
+      ],
+    ],
+    [
+      'First-order and relational',
+      [
+        [
+          'Two-variable logic, base of 2',
+          'Cylindric set algebra, n = 2',
+          ['1'],
+          'L₂ with atoms R(v₀, v₁), restricted to models with two elements. A formula is true when every evaluation of the variables satisfies it (UAL 5.4).',
+        ],
+        [
+          'Two-variable logic with unary relations, base of 2',
+          'Cylindric set algebra, n = 2',
+          ['1'],
+          'The same with atoms R(v₀), so ∃v₁ does not change them: c₁(p) = p. Atoms can no longer be replaced by arbitrary formulas, as in ordinary first-order logic (UAL 3.3.14–3.3.17). Start with one atom.',
+          { cond: 'c₁(x) = x' },
+        ],
+        [
+          'Arrow logic on two points',
+          'All relations on 2 points',
+          ['1'],
+          'Atoms are binary relations on a base of two points, and a formula is true when it holds of all pairs (UAL 5.2).',
+        ],
+      ],
+    ],
   ];
   RUN.search = (_, p) => {
     fast = true;
@@ -10701,6 +12125,12 @@ function engine() {
   return {
     run,
     RUN,
+    LOGICS,
+    show,
+    solutions,
+    allowed,
+    theory,
+    macros,
     detex,
     typed,
     searchEq: seq,

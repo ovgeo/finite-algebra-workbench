@@ -11,7 +11,8 @@ You enter an algebra 𝔄 by its operation tables, by formulas, from atoms or re
 - **Structure:** subalgebras, congruences with tame congruence types, commutators, decompositions, homomorphisms, and the extension of given values to a homomorphism.
 - **Terms and Maltsev conditions:** Maltsev, majority, Pixley, near-unanimity, edge, Taylor and other terms, congruence distributivity, modularity, semidistributivity and n-permutability.
 - **The variety V(𝔄):** subdirectly irreducible members, lattice of subvarieties, free algebras, congruence extension, amalgamation, surjective epimorphisms and more.
-- **The logic of 𝔄:** algebraizability, deduction theorem, Beth properties, interpolation, admissible rules.
+- **The logic of 𝔄:** algebraizability, deduction theorem, Beth properties, interpolation, admissible rules. Classical, modal, intuitionistic, inquisitive, many-valued, two-variable and arrow logics are ready to start from.
+- **Theories:** the meaning algebras of the models and the Lindenbaum algebra of a theory, with the lattice of theories above it. In the other direction, axioms for a theory whose Lindenbaum algebra is a given algebra, and translations between consequences and quasi-equations.
 - **Boolean algebras with functions:** any function, given by single values, by a formula, or as the additive or monotone function with given values. The page shows which laws it satisfies.
 - **Cylindric and relation algebras:** axioms one by one, representability in dimension 2, set algebras from relations, neat reducts.
 - **Reasoning from axioms:** a proof or a finite counterexample for an equation, and algebras given by generators and relations.
@@ -23,6 +24,7 @@ Formulas can be typed in LaTeX, in plain keyboard notation, or with the symbols 
 
 - "Undecided" means that the computation did not settle the question. It is never a guess.
 - Every proof from axioms is checked by a separate program before it is shown. Every counterexample is tested against all axioms.
+- The page lists 36 published results, from sizes of free algebras to amalgamation and interpolation, each with its source. One button makes it work them all out again and compare.
 - Results were compared with [UACalc](http://www.uacalc.org/) on 61 algebras. There was no disagreement where both gave an answer.
 - Two criteria are not quoted from the literature: the test for a deduction term and the number of generators used for structural completeness. Their proofs are at the end of the page, under "How the verdicts are reached".
 
@@ -45,6 +47,7 @@ node tests/run-all.js
 | `math.js` | notation: letters, indices and powers in the page and in the LaTeX export |
 | `core.js` | fast decisions for Boolean algebras with one unary operation |
 | `link.js` | links to results |
+| `known.js` | published results to compare with |
 | `app.js`, `index.html` | the page |
 | `tests/` | known counts, results from the literature, comparisons between independent methods |
 
