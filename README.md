@@ -6,7 +6,7 @@ A calculator for universal algebra and algebraic logic. It works with finite alg
 
 ## What it does
 
-You enter an algebra 𝔄 by its operation tables, by formulas, from atoms or relations, or from a UACalc or Mace4 file, or you pick one of 95 examples. Then you ask about 𝔄 or about V(𝔄), the variety it generates.
+You enter an algebra 𝔄 by its operation tables, by formulas, from atoms or relations, or from a UACalc or Mace4 file, or you pick one of 98 examples. Then you ask about 𝔄 or about V(𝔄), the variety it generates.
 
 - **Structure:** subalgebras, congruences with tame congruence types, commutators, decompositions, homomorphisms.
 - **Terms and Maltsev conditions:** Maltsev, majority, Pixley, near-unanimity, edge, Taylor and other terms, congruence distributivity, modularity, semidistributivity and n-permutability.

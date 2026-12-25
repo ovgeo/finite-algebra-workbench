@@ -3345,8 +3345,16 @@ function engine() {
           ),
       ],
     ],
-    Modal: [
-      ['Boolean algebra, 4 elements', 4, 'Classical logic; no operator', () => bao('B4', ['a', 'b'])],
+    'Boolean and modal': [
+      [
+        'Boolean algebra, 2 elements',
+        2,
+        'The two truth values; generates all Boolean algebras',
+        () => bao('B2', ['a']),
+      ],
+      ['Boolean algebra, 4 elements', 4, 'The subsets of a 2-element set', () => bao('B4', ['a', 'b'])],
+      ['Boolean algebra, 8 elements', 8, 'The subsets of a 3-element set', () => bao('B8', ['a', 'b', 'c'])],
+      ['Boolean algebra, 16 elements', 16, 'The subsets of a 4-element set', () => bao('B16', ['a', 'b', 'c', 'd'])],
       [
         'S5, cluster of 2',
         4,

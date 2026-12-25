@@ -1367,7 +1367,12 @@
       go('s-eqs', 'eq'),
     ],
     ['Ultraproducts', 'Why there is no button for them.', 'ultrapower łoś los', go('s-how')],
-    ['Example algebras', 'Ninety-five algebras to start from.', 'library list', form('ex')],
+    [
+      'Example algebras',
+      'Ninety-eight algebras to start from.',
+      'library list boolean modal lattice cylindric relation heyting group ring semigroup',
+      form('ex'),
+    ],
     ['LaTeX', 'Tables, diagrams, lattices and results for a paper.', 'tikz export', form('tex')],
     ['Save or link', 'A .ua file for UACalc, or a link to this algebra.', 'share uacalc export url', form('save')],
   ];
@@ -3661,7 +3666,7 @@
       } else {
         const x = E.EX;
         for (const [g, k] of [
-          ['Modal', 'S4, fork'],
+          ['Boolean and modal', 'S4, fork'],
           ['Lattices', 'N₅'],
           ['Heyting', 'Heyting chain of 4'],
           ['Groups, rings', 'S₃'],
