@@ -2777,11 +2777,13 @@ function engine() {
       }
       let nm = m[0];
       if (/^[a-z][₀-₉]*[a-z]/.test(nm) && !op(A, nm) && !op(A, subn(nm))) {
-        if (!MUL)
+        const h = /^[a-z][₀-₉]*/.exec(nm)[0],
+          u = op(A, h) || op(A, subn(h));
+        /* fx is f(x) */ if (!MUL && !(u && u.ar === 1))
           err(
             `“${nm}” is not an operation or an element here. Variables are single letters, and an operation goes between them.`,
           );
-        nm = /^[a-z][₀-₉]*/.exec(nm)[0];
+        nm = h;
       }
       i += nm.length;
       m[0] = nm;
@@ -6608,10 +6610,11 @@ function engine() {
     subn = (s) => (/^[cd][0-9]+$/.test(s) ? s.replace(/[0-9]/g, (d) => DIG[d]) : s);
   const MAXAT = 7;
   // operators on atoms, one per line: "c0: ab|cd" classes, "◇: a→bc, b→b" arrows, "d01 = ad" constant, "; : aa=a, ab=bc" products,
-  // "f(a) = b" values, "f(x) = ¬x ∨ a" formulas, "f is additive" or "f is monotone" to fill in the rest, "f = random monotone"
-  function fromAtoms(name, atoms, text) {
-    text = detex(
-      text.replace(new RegExp('([^\\n]*?)\\(\\s*([a-z])\\s*\\)\\s*=\\s*' + CASES.source, 'g'), (_, f, x, b) =>
+  // "f(a) = b" values, "f(x) = ¬x ∨ a" formulas, "f = random monotone". Conditions such as "f(f(x)) = f(x)", "x ≤ y ⇒ f(x) ≤ f(y)" or
+  // "f is additive" are taken out by atomPlan; then the values that are left out are searched for
+  const caseText = (text) =>
+    detex(
+      String(text).replace(new RegExp('([^\\n]*?)\\(\\s*([a-z])\\s*\\)\\s*=\\s*' + CASES.source, 'g'), (_, f, x, b) =>
         caseRows(b)
           .map(([v, c]) => {
             if (!c || /\\neq?|≠|!=/.test(c)) return `${f}(${x}) = ${v}`;
@@ -6623,14 +6626,24 @@ function engine() {
           .join('\n'),
       ),
     );
-    const at = [...atoms.replace(/[\s,]+/g, '')],
+  const atomList = (atoms) => {
+    const at = [...String(atoms).replace(/[\s,]+/g, '')],
       bad = (m) => {
         throw new Error(m);
       };
     if (!at.length) bad('Give at least one atom.');
     if (new Set(at).size < at.length) bad('Each atom needs its own letter.');
     if (at.length > MAXAT) bad(`At most ${MAXAT} atoms: the algebra has 2 to that power elements.`);
-    if (at.some((a) => /[|;:=→>01∨∧¬]/.test(a))) bad('Use letters for the atoms.');
+    if (at.some((a) => /[|;:=→>01∨∧¬⇒≤≥≠()]/.test(a))) bad('Use letters for the atoms.');
+    return at;
+  };
+  // open: also return which values are still open (-1), and the equations between single values that they have to satisfy
+  function fromAtoms(name, atoms, text, open) {
+    text = caseText(text);
+    const at = atomList(atoms),
+      bad = (m) => {
+        throw new Error(m);
+      };
     const k = at.length,
       N = 1 << k,
       nm0 = setN(at),
@@ -6652,6 +6665,7 @@ function engine() {
         return 31 - Math.clz32(m);
       };
     const ops = [],
+      given = [],
       seen = new Set(['∨', '∧', '¬', '0', '1']),
       rec = new Map(),
       claim = (nm) => {
@@ -6663,7 +6677,7 @@ function engine() {
       let r = rec.get(nm);
       if (!r) {
         claim(nm);
-        rec.set(nm, (r = { nm, ar, rules: [], prop: null }));
+        rec.set(nm, (r = { nm, ar, rules: [] }));
         const u = r;
         ops.push([nm, ar ?? 1, (...x) => u.t[x.reduce((q, y) => q * N + y, 0)], r]);
       }
@@ -6679,7 +6693,7 @@ function engine() {
     // a term over the atoms, the variables vs and the operations that come before
     const value = (src, vs, upto, line) => {
       const B = bao('', at, [
-        ...ops.slice(0, upto).map((o) => [o[0], o[1], o[2]]),
+        ...ops.slice(0, upto).map((o) => [o[0], o[1], () => 0]),
         ...at.filter((a) => !ops.slice(0, upto).some((o) => o[0] === a)).map((a) => [a, 0, () => 1 << at.indexOf(a)]),
       ]);
       let p;
@@ -6695,7 +6709,12 @@ function engine() {
           ),
         );
       } catch (x) {
-        bad(`${x.message} This is in “${line.trim()}”.`);
+        const w = /^There is no operation (\S+)\.$/.exec(x.message);
+        bad(
+          w && (rec.has(w[1]) || ops.some((o) => o[0] === w[1]))
+            ? `${w[1]} is used in “${line.trim()}” before its own lines. Put the lines for ${w[1]} first.`
+            : `${x.message} This is in “${line.trim()}”.`,
+        );
       }
       if (p.rest && p.rest.trim()) bad(`Cannot read “${p.rest.trim().slice(0, 12)}” in “${line.trim()}”.`);
       const T = p.t || p;
@@ -6705,8 +6724,23 @@ function engine() {
           bad(
             `“${v}” in “${line.trim()}” is ${rec.has(v) || ops.some((o) => o[0] === v) ? 'defined only later' : 'neither an atom nor a variable on the left side'}.`,
           );
-      return (e) => evalT(B, T, e);
+      return {
+        T,
+        f: (e) => {
+          const go = (t) =>
+            t.v !== undefined
+              ? e[t.v]
+              : t.o.name in own
+                ? own[t.o.name]
+                : tabs.get(t.o.name)
+                  ? tabs.get(t.o.name)[t.a.reduce((s, x) => s * N + go(x), 0)]
+                  : ev(B, t.o, t.a.map(go));
+          return go(T);
+        },
+      };
     };
+    const own = Object.fromEntries(at.map((a, i) => [a, 1 << i])),
+      tabs = new Map();
     const rnd = () => (Math.random() * N) | 0,
       joinBelow = (g) =>
         range(N).map((x) => {
@@ -6717,19 +6751,11 @@ function engine() {
           }
           return v;
         });
-    for (const line of text.split('\n')) {
+    for (const [n, ar] of open || []) get(n, ar);
+    for (let line of text.split('\n')) {
+      line = line.replace(/%.*$/, '');
       if (!line.trim()) continue;
       let q;
-      if ((q = /^\s*([^\s:=()]+)\s+is\s+(?:an?\s+)?([a-z-]+)\s*\.?\s*$/i.exec(line))) {
-        const w = q[2].toLowerCase();
-        if (!['additive', 'monotone'].includes(w))
-          bad(`Write “${q[1]} is additive” or “${q[1]} is monotone”. For other laws use the search with equations.`);
-        const r = get(subn(q[1]));
-        if ((r.ar ?? 1) !== 1)
-          bad(`Only an operation with one argument can be filled in this way, and ${r.nm} has ${r.ar}.`);
-        r.prop = w;
-        continue;
-      }
       if (/^\s*[^\s:=()]+\s*\([^()]*\)\s*=/.test(line)) {
         const parts = [];
         let deep = 0,
@@ -6762,6 +6788,12 @@ function engine() {
       if (!m) bad(`Write a name, then “:” or “=”, in “${line.trim()}”.`);
       const nm = subn(m[1] === '<>' ? '◇' : m[1]),
         b = m[3];
+      if (m[2] === '=' && /[¬∧()→◇□]/.test(b)) {
+        const r = get(nm, 0);
+        if (r.rules.length) bad(`${nm} is already used.`);
+        r.rules.push({ args: [], src: b, line });
+        continue;
+      }
       claim(nm);
       if (m[2] === '=') {
         const l = b.trim().split(/[\s,]+/);
@@ -6777,9 +6809,17 @@ function engine() {
                   ? joinBelow(range(N).map(() => rnd() & rnd() & (Math.random() < 0.5 ? 0 : N - 1)))
                   : range(N).map(rnd);
           ops.push([nm, 1, (x) => t[x]]);
-        } else if (/[¬∧()→]/.test(b)) {
-          const v = value(b, [], ops.length, line)({});
-          ops.push([nm, 0, () => v]);
+        } else if (b.includes('|')) {
+          const w = b.split('|').map((r) =>
+            r
+              .trim()
+              .split(/[\s,]+/)
+              .filter(Boolean),
+          );
+          if (w.length !== N || w.some((r) => r.length !== N))
+            bad(`A table with rows needs ${N} rows of ${N} values, separated by |, in “${line.trim().slice(0, 40)}”.`);
+          const t = w.map((r) => r.map((x) => mask(x, line)));
+          ops.push([nm, 2, (x, y) => t[x][y]]);
         } else if (l.length > 1 && !b.includes('∨')) {
           if (l.length !== N)
             bad(
@@ -6844,19 +6884,54 @@ function engine() {
       }
     }
     // now the tables of the operations given by rules, in the order in which they were written
+    const ground = [],
+      lazy = new Set(),
+      C = (x) => ({ c: x }),
+      fill = (t, e) =>
+        t.v !== undefined
+          ? C(e[t.v])
+          : t.o.name in own
+            ? C(own[t.o.name])
+            : { o: t.o.name, a: t.a.map((x) => fill(x, e)) },
+      uses = (t) => (t.v !== undefined ? [] : [t.o.name, ...t.a.flatMap(uses)]);
     ops.forEach((o, ix) => {
       const r = o[3];
-      if (!r) return;
+      if (!r) {
+        tabs.set(
+          o[0],
+          range(N ** o[1]).map((q) => {
+            const x = [];
+            for (let j = 0; j < o[1]; j++) {
+              x.unshift(q % N);
+              q = (q / N) | 0;
+            }
+            return o[2](...x);
+          }),
+        );
+        return;
+      }
       const ar = r.ar ?? 1,
         nx = (x) => nm0[x],
         R = r.rules
           .map((u) => ({ ...u, vs: [...new Set(u.args.filter((a) => a.v !== undefined).map((a) => a.v))] }))
-          .map((u) => ({ ...u, f: value(u.src, u.vs, ix, u.line), fixed: u.args.length - u.vs.length }));
+          .map((u) => {
+            const w = value(u.src, u.vs, ix, u.line);
+            return { ...u, ...w, late: uses(w.T).some((n) => lazy.has(n)), fixed: u.args.length - u.vs.length };
+          });
       for (const [x, y] of r.twice || []) {
-        const f = (u) => R[r.rules.indexOf(u)].f({});
+        const f = (u) => {
+          const w = R[r.rules.indexOf(u)];
+          return w.late ? u.src.trim() : w.f({});
+        };
         if (f(x) !== f(y)) bad(`${r.nm}(${x.args.map((a) => nx(a.m)).join(', ')}) has two different values.`);
       }
-      const known = (x) => {
+      r.t = range(N ** ar).map((q) => {
+        const x = [];
+        let p = q;
+        for (let j = 0; j < ar; j++) {
+          x.unshift(p % N);
+          p = (p / N) | 0;
+        }
         let best = null,
           env = null;
         for (const u of R) {
@@ -6871,53 +6946,736 @@ function engine() {
             env = e;
           }
         }
-        return best ? best.f(env) : undefined;
-      };
-      const g = range(N ** ar).map((q) => {
-        const x = [];
-        for (let j = 0; j < ar; j++) {
-          x.unshift(q % N);
-          q = (q / N) | 0;
+        if (best && best.late) {
+          ground.push({ op: r.nm, q, l: { o: r.nm, a: x.map(C) }, r: fill(best.T, env), src: best.line.trim() });
+          return -1;
         }
-        return known(x);
+        if (!best) return open ? -1 : 0;
+        const v = best.f(env);
+        if (open)
+          given.push({
+            op: r.nm,
+            q,
+            v,
+            one: best.vs.length === 0 && ar > 0,
+            src: best.vs.length === 0 && ar > 0 ? `${r.nm}(${x.map(nx).join(', ')}) = ${nx(v)}` : best.line.trim(),
+          });
+        return v;
       });
-      let t;
-      if (r.prop === 'additive') {
-        const z = g[0] ?? 0,
-          p = at.map((_, i) => g[1 << i] ?? z);
-        p.forEach((v, i) => {
-          if (z & ~v)
-            bad(`${r.nm} cannot be additive: ${r.nm}(0) = ${nx(z)} is not below ${r.nm}(${at[i]}) = ${nx(v)}.`);
-        });
-        t = range(N).map((x) => p.reduce((s, v, i) => ((x >> i) & 1 ? s | v : s), z));
-        t.forEach((v, x) => {
-          if (g[x] !== undefined && g[x] !== v)
-            bad(
-              `${r.nm} cannot be additive with these values: ${r.nm}(${nx(x)}) would be ${at
-                .filter((_, i) => (x >> i) & 1)
-                .map((a) => `${r.nm}(${a})`)
-                .join(' ∨ ')} = ${nx(v)}, not ${nx(g[x])}.`,
-            );
-        });
-      } else if (r.prop === 'monotone') {
-        t = joinBelow(g.map((v) => v ?? 0));
-        t.forEach((v, x) => {
-          if (g[x] !== undefined && g[x] !== v) {
-            const y = range(N).find((y) => (y & x) === y && g[y] !== undefined && g[y] & ~g[x]);
-            bad(
-              `${r.nm} cannot be monotone: ${nx(y)} ≤ ${nx(x)}, but ${r.nm}(${nx(y)}) = ${nx(g[y])} is not below ${r.nm}(${nx(x)}) = ${nx(g[x])}.`,
-            );
-          }
-        });
-      } else t = g.map((v) => v ?? 0);
-      r.t = t;
+      tabs.set(r.nm, r.t);
+      if (open && r.t.includes(-1)) lazy.add(r.nm);
     });
+    if (open)
+      return {
+        A: bao(
+          name,
+          at,
+          ops.map((o) => [o[0], o[1], o[2]]),
+        ),
+        ground,
+        given,
+      };
     return bao(
       name,
       at,
       ops.map((o) => [o[0], o[1], o[2]]),
     );
   }
+  // names for laws: what “f is …” stands for. u(t) applies the operation, g(s, t) the one with two arguments
+  const LAWN = {
+    1: {
+      additive: (u) => [`${u('x ∨ y')} = ${u('x')} ∨ ${u('y')}`],
+      multiplicative: (u) => [`${u('x ∧ y')} = ${u('x')} ∧ ${u('y')}`],
+      monotone: (u) => [`${u('x')} ≤ ${u('x ∨ y')}`],
+      antitone: (u) => [`${u('x ∨ y')} ≤ ${u('x')}`],
+      normal: (u) => [`${u('0')} = 0`],
+      idempotent: (u) => [`${u(u('x'))} = ${u('x')}`],
+      involutive: (u) => [`${u(u('x'))} = x`],
+      extensive: (u) => [`x ≤ ${u('x')}`],
+      injective: (u) => [`${u('x')} = ${u('y')} ⇒ x = y`],
+      constant: (u) => [`${u('x')} = ${u('y')}`],
+      'self-dual': (u) => [`${u('¬x')} = ¬${u('x')}`],
+      'closure operator': (u) => [`x ≤ ${u('x')}`, `${u(u('x'))} = ${u('x')}`, `${u('x')} ≤ ${u('x ∨ y')}`],
+      'interior operator': (u) => [`${u('x')} ≤ x`, `${u(u('x'))} = ${u('x')}`, `${u('x')} ≤ ${u('x ∨ y')}`],
+      homomorphism: (u) => [`${u('x ∨ y')} = ${u('x')} ∨ ${u('y')}`, `${u('¬x')} = ¬${u('x')}`],
+    },
+    2: {
+      commutative: (g) => [`${g('x', 'y')} = ${g('y', 'x')}`],
+      associative: (g) => [`${g(g('x', 'y', 1), 'z')} = ${g('x', g('y', 'z', 1))}`],
+      idempotent: (g) => [`${g('x', 'x')} = x`],
+      additive: (g) => [
+        `${g('x ∨ y', 'z')} = ${g('x', 'z', 1)} ∨ ${g('y', 'z', 1)}`,
+        `${g('x', 'y ∨ z')} = ${g('x', 'y', 1)} ∨ ${g('x', 'z', 1)}`,
+      ],
+      monotone: (g) => [`${g('x', 'z')} ≤ ${g('x ∨ y', 'z')}`, `${g('x', 'y')} ≤ ${g('x', 'y ∨ z')}`],
+      normal: (g) => [`${g('0', 'x')} = 0`, `${g('x', '0')} = 0`],
+    },
+  };
+  const LAWALT = {
+    'join-preserving': 'additive',
+    'meet-preserving': 'multiplicative',
+    'order-preserving': 'monotone',
+    isotone: 'monotone',
+    monotonic: 'monotone',
+    'order-reversing': 'antitone',
+    antitonic: 'antitone',
+    'an involution': 'involutive',
+    involution: 'involutive',
+    inflationary: 'extensive',
+    closure: 'closure operator',
+    'a closure': 'closure operator',
+    interior: 'interior operator',
+    'one-to-one': 'injective',
+    '1-1': 'injective',
+    endomorphism: 'homomorphism',
+    'boolean homomorphism': 'homomorphism',
+    'boolean endomorphism': 'homomorphism',
+  };
+  // splits the text of “From atoms” into values and conditions. Without conditions the algebra is ready: {alg}. Otherwise {vals, open, conds, list}
+  function atomPlan(name, atoms, text) {
+    const at = atomList(atoms),
+      src = caseText(text),
+      bad = (m) => {
+        throw new Error(m);
+      },
+      atom = (w) => [...w].every((c) => at.includes(c)),
+      isV = (s) => /^[a-z][0-9₀-₉]*$/.test(s) && !at.includes(s),
+      isT = (s) => isV(s) && /^[t-z]/.test(s),
+      isN = (s) =>
+        new RegExp('^(?:[A-Za-zÀ-ɏͰ-Ͽ][A-Za-z0-9_₀-₉]*|[^A-Za-zÀ-ɏͰ-Ͽ0-9\\s]+)$').test(s) &&
+        !/[∧∨¬→]/.test(s) &&
+        !(/^[a-z]{2,}$/.test(s) && isT(s.slice(-1)));
+    const el = (s) => {
+        s = s.replace(/[\s{}∨]+/g, '');
+        return s === '0' || s === '1' || s === '∅' || (s !== '' && atom(s));
+      },
+      plain = (s) => s.trim() === '' || el(s) || isV(s.trim()),
+      WORD = '[A-Za-zÀ-ɏͰ-Ͽ][A-Za-z0-9_₀-₉]*',
+      calls = (s) =>
+        [...s.matchAll(new RegExp(`(${WORD})\\s*\\(`, 'g'))].map((m) => [subn(m[1]), m.index + m[0].length]),
+      SY = /[◇□]/g;
+    const arity = (s, i) => {
+      let d = 0,
+        n = 1;
+      for (; i < s.length; i++) {
+        if (s[i] === '(') d++;
+        else if (s[i] === ')') {
+          if (!d) return n;
+          d--;
+        } else if (s[i] === ',' && !d) n++;
+      }
+      return n;
+    };
+    // pieces of a line “f(a) = b, f(b) = 1”
+    const parts = (l) => {
+        if (/⇒/.test(l)) return [l];
+        const q = splitC(l),
+          semi = (x) => {
+            const r = splitC(x.replace(/,/g, '\u0001').replace(/;/g, ','));
+            return r.length > 1 && r.every((y) => /[=≤≥≠]/.test(y)) ? r.map((y) => y.replace(/\u0001/g, ',')) : [x];
+          };
+        return q.every((x) => /[=≤≥≠]/.test(x)) ? q.flatMap(semi) : [l];
+      },
+      conds = [],
+      def = new Map(),
+      dec = new Map(),
+      L = [];
+    for (let raw of src.split('\n')) {
+      raw = raw.replace(/%.*$/, '').replace(ALL, '').trim();
+      if (!raw) continue;
+      let q;
+      if ((q = /^(\S+)\s+is\s+(.+?)\.?$/i.exec(raw))) {
+        L.push({ raw, op: subn(q[1]), laws: q[2] });
+        continue;
+      }
+      if (/^[^\s:=()]+\s*:|^;\s*:/.test(raw)) {
+        def.set(subn(raw.split(':')[0].trim()), null);
+        L.push({ raw, val: raw });
+        continue;
+      }
+      const line = wordsC(raw).replace(/≈/g, '=');
+      if (/^[^\s=()]+\s*=\s*(random|[^=()]*$)/.test(line) && !/[⇒≤≥≠]/.test(line)) {
+        const nm = line.split('=')[0].trim();
+        if (
+          !el(nm) &&
+          isN(nm) &&
+          !isT(nm) &&
+          !(isV(nm) && new RegExp(`(?<![A-Za-z])${nm}(?![A-Za-z0-9₀-₉])`).test(line.slice(line.indexOf('=') + 1)))
+        ) {
+          def.set(subn(nm === '<>' ? '◇' : nm), null);
+          L.push({ raw, val: raw });
+          continue;
+        }
+      }
+      for (const p of parts(line)) L.push({ raw: p === line ? raw : p.trim(), p });
+    }
+    // values: f(a) = b, or f(x) = a formula without f. Everything else is a condition
+    const later = [];
+    for (const l of L) {
+      if (!l.p) continue;
+      const p = l.p,
+        eq = p.split('=');
+      let q;
+      if (
+        !/[⇒≤≥≠]/.test(p) &&
+        eq.length === 2 &&
+        eq[1].trim() &&
+        (q = /^\s*([^\s:=()¬∧∨→]+)\s*\(([^()]*)\)\s*$/.exec(eq[0])) &&
+        isN(q[1]) &&
+        !isT(q[1]) &&
+        q[2].split(',').every(plain) &&
+        new Set(
+          q[2]
+            .split(',')
+            .map((s) => s.trim())
+            .filter(isV),
+        ).size === q[2].split(',').filter((s) => isV(s.trim())).length
+      ) {
+        const nm = subn(q[1]);
+        if (!calls(eq[1]).some(([w]) => w === nm) && !((SY.lastIndex = 0), /[◇□]/.test(nm) && eq[1].includes(nm))) {
+          l.nm = nm;
+          l.val = p.trim();
+          def.set(nm, q[2].split(',').length);
+          continue;
+        }
+      }
+      q = !/[⇒≤≥≠]/.test(p) && eq.length === 2 && /^\s*([^\s:=()]+)\s*$/.exec(eq[0]);
+      if (
+        q &&
+        eq[1].trim() &&
+        isN(q[1]) &&
+        !el(q[1]) &&
+        !isT(q[1]) &&
+        !new RegExp(`(?<![A-Za-z])${q[1].replace(/[^A-Za-z0-9₀-₉_]/g, '\\$&')}(?![A-Za-z0-9₀-₉])`).test(eq[1])
+      ) {
+        l.nm = subn(q[1].trim());
+        l.val = p.trim();
+        def.set(l.nm, 0);
+        continue;
+      }
+      later.push(l);
+    }
+    // the operations that only the conditions mention
+    const see = (w, n) => {
+      if (def.has(w) || ['∨', '∧', '¬'].includes(w)) return;
+      if (isV(w) && /[t-z]/.test(w) && n === 1) bad(`There is no operation ${w}. The letters t to z are variables.`);
+      if (dec.has(w) && dec.get(w) !== n && n !== undefined && dec.get(w) !== undefined)
+        bad(`${w} is used with ${dec.get(w)} and with ${n} arguments.`);
+      if (!dec.has(w) || dec.get(w) === undefined) dec.set(w, n);
+    };
+    const texts = [
+      ...later.map((l) => l.p),
+      ...L.filter((l) => l.val && l.p).map((l) => l.val.slice(l.val.indexOf('=') + 1)),
+    ];
+    for (const t of texts) {
+      const X = typed(bao('', at.slice(0, 1)), t);
+      for (const [w, i] of calls(X)) see(w, arity(X, i));
+      for (const [c] of X.matchAll(SY))
+        if (!(c === '□' && (def.has('◇') || X.includes('◇') || dec.has('◇'))) && !(c === '◇' && def.has('□')))
+          see(c, 1);
+      for (const [c] of X.matchAll(/[·∘⊗⊕;*+]/g)) see(c, 2);
+      for (const [c] of X.matchAll(/⁻¹|′/g)) see(c, 1);
+      // fx for f(x), when f, g or h is not an atom
+      for (const [w] of X.matchAll(new RegExp(WORD, 'g')))
+        if (/^[fgh]{1,3}[a-z]$/.test(w) && !def.has(w) && !atom(w))
+          for (const c of w.slice(0, -1)) if (!at.includes(c)) see(c, 1);
+    }
+    const nameOf = (w) => {
+      let s = w.trim().toLowerCase().replace(/\s+/g, ' '),
+        not = false;
+      const m = /^not\s+/.exec(s);
+      if (m) {
+        not = true;
+        s = s.slice(m[0].length);
+      }
+      s = s.replace(/^(an?|the)\s+/, '');
+      return [LAWALT[s] || s, not];
+    };
+    for (const l of L)
+      if (l.laws) {
+        const W = l.laws
+          .split(/\s*,\s*(?:and\s+|but\s+)?|\s+and\s+|\s+but\s+/i)
+          .filter(Boolean)
+          .map(nameOf);
+        for (const [w] of W)
+          if (!LAWN[1][w] && !LAWN[2][w])
+            bad(
+              `“${w}” is not a name this page knows. It knows ${[...new Set([...Object.keys(LAWN[1]), ...Object.keys(LAWN[2])])].join(', ')}. You can also write the condition itself, such as f(f(x)) = f(x).`,
+            );
+        l.W = W;
+        const two = W.some(([w]) => !LAWN[1][w]) ? 2 : 1;
+        if (!def.has(l.op) && dec.get(l.op) === undefined) dec.set(l.op, W.some(([w]) => !LAWN[1][w]) ? 2 : undefined);
+        l.two = two;
+      }
+    for (const l of L)
+      if (l.laws) {
+        let ar = def.get(l.op) ?? dec.get(l.op);
+        if (ar === undefined || ar === null) {
+          const v = L.find((x) => x.val && !x.p && subn(x.val.split(/[:=]/)[0].trim()) === l.op);
+          ar =
+            v && /^[^:]*:.*=/.test(v.val)
+              ? 2
+              : v &&
+                  /=/.test(v.val) &&
+                  !/random/.test(v.val) &&
+                  v.val
+                    .split('=')[1]
+                    .trim()
+                    .split(/[\s,]+/).length === 1
+                ? 0
+                : 1;
+          if (dec.has(l.op)) dec.set(l.op, ar);
+        }
+        if (!LAWN[ar]) bad(`These names are for operations with one or two arguments, and ${l.op} has ${ar}.`);
+        const o = l.op,
+          simple = (t) => /^(\S|¬\S|\([^()]*\)|[^\s∧∨]+\([^()]*\))$/.test(t),
+          br = (t) => (simple(t) ? t : `(${t})`),
+          u = (t) => (/^[⁻′]/.test(o) ? br(t) + o : infix(o) ? o + br(t) : `${o}(${t})`),
+          g = (s, t, inner) =>
+            infix(o) ? (inner ? `(${br(s)} ${o} ${br(t)})` : `${br(s)} ${o} ${br(t)}`) : `${o}(${s}, ${t})`;
+        for (const [w, not] of l.W) {
+          const f = LAWN[ar][w];
+          if (!f)
+            bad(
+              `“${w}” is a name for an operation with ${ar === 1 ? 'two arguments' : 'one argument'}, and ${o} has ${ar}.`,
+            );
+          const c = f(ar === 1 ? u : g);
+          conds.push({
+            title: `${o} is ${not ? 'not ' : ''}${/operator|homomorphism/.test(w) ? (/^[aeiou]/.test(w) ? 'an ' : 'a ') : ''}${w}`,
+            src: c,
+            not,
+          });
+        }
+      }
+    for (const l of later) {
+      const t = l.raw.replace(/\s+/g, ' ').trim();
+      conds.push({ title: t, src: [l.p.trim()], not: false });
+    }
+    if (!conds.length && !dec.size) return { alg: fromAtoms(name, atoms, text) };
+    const plan = {
+      vals: L.filter((l) => l.val)
+        .map((l) => l.val)
+        .join('\n'),
+      open: [...dec].map(([n, ar]) => [n, ar ?? 1]),
+      conds,
+    };
+    atomRead(name, atoms, plan);
+    return { plan };
+  }
+  // the elements of A as constants, so that a condition can name them
+  const withEls = (A) => ({
+    ...A,
+    ops: [
+      ...A.ops,
+      ...range(A.n)
+        .map((x) => [lab(A, x), x])
+        .filter(([l]) => /^[^\s()=,∨∧¬→⇒≤≥≠]+$/.test(l) && !A.ops.some((o) => o.name === l))
+        .map(([l, x]) => ({ name: l, ar: 0, t: [x], el: true })),
+    ],
+  });
+  const wordsA = (at, X, s) =>
+    s.replace(/[A-Za-zÀ-ɏͰ-Ͽ]+/g, (w) =>
+      [...w].length > 1 && !X.ops.some((o) => o.name === w) && [...w].every((c) => at.includes(c))
+        ? `(${[...w].reduce((a, c) => (a ? `(${a} ∨ ${c})` : c), '')})`
+        : w,
+    );
+  const opsIn = (e) => {
+    const s = new Set(),
+      go = (t) => {
+        if (t.v === undefined) {
+          s.add(t.o.name);
+          t.a.forEach(go);
+        }
+      };
+    for (const q of [e, ...e.prem]) {
+      go(q.l);
+      go(q.r);
+    }
+    return s;
+  };
+  function atomRead(name, atoms, plan) {
+    const at = atomList(atoms),
+      S = fromAtoms(name, atoms, plan.vals, plan.open),
+      X = withEls(S.A);
+    const C = plan.conds.map((c) => ({
+      ...c,
+      e: c.src.map((s) => {
+        try {
+          const e = seq(X, wordsA(at, X, s)),
+            w = e.vs.find((v) => !/^[t-z][0-9₀-₉]*$/.test(v));
+          if (w)
+            throw new Error(`“${w}” is neither an atom nor an operation here. For variables, use the letters t to z.`);
+          return e;
+        } catch (x) {
+          throw new Error(
+            / in “/.test(x.message) || x.message.includes(`“${c.title}”`)
+              ? x.message
+              : `${x.message} This is in “${c.title}”.`,
+          );
+        }
+      }),
+    }));
+    return { ...S, X, C, at };
+  }
+  /* fills in the values that a plan leaves open so that all conditions hold; lists one algebra of each isomorphism type */
+  const search4 = ({ name = 'From atoms', atoms, plan, stop = 100, ms = 60000 }) => {
+    const { A, X, C, at, ground, given } = atomRead(name, atoms, plan),
+      n = A.n,
+      k = at.length,
+      T0 = Date.now(),
+      els = n <= 16;
+    const O = A.ops.slice(5).filter((o) => o.t.includes(-1)),
+      isO = new Set(O.map((o) => o.name)),
+      bad = (m) => {
+        throw new Error(m);
+      };
+    const el = X.ops.filter((o) => o.el || o.name === '0' || o.name === '1'),
+      con = (x) => {
+        const o = el.find((o) => o.t[0] === x);
+        return { o: o.name, a: [] };
+      },
+      own = (t) => (t.c !== undefined ? con(t.c) : { o: t.o, a: t.a.map(own) });
+    const tests = C.map((c) => {
+      const f = c.e.map((e) => tester(X, e));
+      return { c, f, ok: () => (c.not ? f.some((x) => !x()) : f.every((x) => x())) };
+    });
+    const vals = (e, v) => e.vs.map((x, i) => `${x} = ${lab(A, v[i])}`).join(', ');
+    // conditions about finished operations only are checked at once
+    for (const { c, f, ok } of tests)
+      if (!c.e.some((e) => [...opsIn(e)].some((o) => isO.has(o))) && !ok()) {
+        const i = c.not ? -1 : f.findIndex((x) => !x()),
+          e = c.e[i],
+          v = e && !e.neg ? f[i].at() : null;
+        bad(
+          c.not || e.neg
+            ? `With these values, ${c.not ? `“${c.title}” is false` : `“${c.title}” fails, because both sides are always equal`}.`
+            : `With these values, ${c.title.includes(' is ') && c.src.length ? `${c.src[i]} fails` : `“${c.title}” fails`}${v && v.length ? ` for ${vals(e, v)}` : ''}.`,
+        );
+      }
+    const sig = new Map(X.ops.map((o) => [o.name, o.ar])),
+      fixT = X.ops.map((o) => [o.name, o.t.slice()]);
+    const solve = (use, gr, giv, lim, all) => {
+      const fix = new Map(fixT.map(([a, t]) => [a, t.slice()]));
+      if (giv) for (const g of given) if (isO.has(g.op) && !giv.includes(g)) fix.get(g.op)[g.q] = -1;
+      const ax = [
+          ...gr.map((g) => ({ l: own(g.l), r: own(g.r) })),
+          ...use.filter((t) => !t.c.not).flatMap((t) => t.c.e.filter((e) => !e.neg).map(axOf)),
+        ],
+        late = use.filter((t) => t.c.not || t.c.e.some((e) => e.neg));
+      return finder.find1({ sig, ax, prem: [], goals: [] }, n, {
+        ms: lim,
+        fix,
+        all: (M) => {
+          for (const o of O) o.t.splice(0, o.t.length, ...M.ops.find((p) => p.name === o.name).t);
+          return late.every((t) => t.ok()) ? all(M) : Date.now() - T0 > ms;
+        },
+      });
+    };
+    const PM = [];
+    if (k <= 5) {
+      const pg = (p, u) => {
+        if (p.length === k) {
+          PM.push(range(n).map((x) => p.reduce((m, y, i) => ((x >> i) & 1 ? m | (1 << y) : m), 0)));
+          return;
+        }
+        for (let i = 0; i < k; i++)
+          if (!((u >> i) & 1)) {
+            p.push(i);
+            pg(p, u | (1 << i));
+            p.pop();
+          }
+      };
+      pg([], 0);
+    } else PM.push(range(n));
+    const ext = A.ops.slice(5),
+      from = PM.map((m) => {
+        const v = [];
+        m.forEach((y, x) => (v[y] = x));
+        return new Map(
+          [...new Set(ext.map((o) => o.ar))].map((a) => [
+            a,
+            range(n ** a).map((q) => {
+              let r = 0,
+                w = 1;
+              for (let j = 0; j < a; j++) {
+                r += v[q % n] * w;
+                w *= n;
+                q = (q / n) | 0;
+              }
+              return r;
+            }),
+          ]),
+        );
+      }),
+      seen = new Set();
+    const key = () => {
+      let best = null;
+      for (let j = 0; j < PM.length; j++) {
+        const m = PM[j],
+          s = ext
+            .map((o) => {
+              const f = from[j].get(o.ar);
+              let r = '';
+              for (let q = 0; q < o.t.length; q++) r += String.fromCharCode(48 + m[o.t[f[q]]]);
+              return r;
+            })
+            .join('|');
+        if (best === null || s < best) best = s;
+      }
+      return best;
+    };
+    const show1 = (o) =>
+      o.ar === 0
+        ? `${o.name} = ${lab(A, o.t[0])}`
+        : o.ar === 1
+          ? `${o.name} = ${o.t
+              .slice(0, 64)
+              .map((x) => lab(A, x))
+              .join(' ')}${n > 64 ? ' …' : ''}`
+          : `${o.name} = ${range(Math.min(n, 16))
+              .map((x) =>
+                o.t
+                  .slice(x * n, x * n + Math.min(n, 16))
+                  .map((y) => lab(A, y))
+                  .join(' '),
+              )
+              .join(' | ')}${n > 16 ? ' …' : ''}`;
+    let ways = 0,
+      types = 0,
+      last = Date.now(),
+      halt = false,
+      cut = false,
+      out = [];
+    const post = (done) => emit({ atoms: true, ways, types, out: out.splice(0), done });
+    let r;
+    try {
+      r = solve(tests, ground, null, ms, () => {
+        ways++;
+        const q = key();
+        if (!seen.has(q)) {
+          seen.add(q);
+          types++;
+          if (types <= stop)
+            out.push({
+              name,
+              n,
+              labels: A.labels,
+              ops: A.ops.map((o) => ({ name: o.name, ar: o.ar, t: o.t.slice() })),
+              desc: O.map(show1).join('   '),
+              w: O.reduce((s, o) => s + o.t.reduce((a, x) => a + pc(x), 0), 0),
+            });
+        }
+        const t = Date.now();
+        if (t - last > 200) {
+          last = t;
+          post(false);
+        }
+        if (t - T0 > ms) halt = true;
+        if (types >= stop && t - T0 > 2500) cut = true;
+        return halt || cut;
+      });
+    } catch (x) {
+      if (x.message === 'big')
+        bad(
+          'These conditions need too many cases for this many atoms. Use fewer atoms, or fewer variables in a condition.',
+        );
+      throw x;
+    }
+    const full = r.done && !halt && !cut,
+      res = {
+        atoms: true,
+        ways,
+        types,
+        complete: full,
+        iso: k <= 5,
+        ops: O.map((o) => o.name),
+        order: A.labels.slice(0, 16),
+      };
+    post(true);
+    // nothing fits: which of the values and conditions already exclude each other?
+    if (!ways && full) {
+      const T1 = Date.now(),
+        one = (u, g, v) => {
+          let hit = false;
+          const q = solve(u, g, v, 1500, () => {
+            hit = true;
+            return true;
+          });
+          return hit ? true : q.done ? false : null;
+        };
+      let u = tests,
+        g = ground,
+        v = given.filter((x) => isO.has(x.op)),
+        okay = true;
+      const drop = (l, f) => {
+        for (const x of l.slice()) {
+          if (Date.now() - T1 > 8000) {
+            okay = false;
+            return l;
+          }
+          const m = l.filter((y) => y !== x);
+          if (f(m) === false) l = m;
+        }
+        return l;
+      };
+      g = drop(g, (m) => one(u, m, v));
+      if (v.length > 24) v = one(u, g, []) === false ? [] : v;
+      else v = drop(v, (m) => one(u, g, m));
+      u = drop(u, (m) => one(m, g, v));
+      res.clash = [...new Set([...v, ...g].map((x) => x.src)), ...u.map((t) => t.c.title)];
+      res.least = okay;
+    }
+    return res;
+  };
+  /* does a condition that is true in 𝔄 stay true in V(𝔄)? Equations do. If-then conditions stay true in SP(𝔄); in V(𝔄) they do when all subdirectly irreducible members satisfy them */
+  function carry(A, src) {
+    const X = withEls(A),
+      at = A.labels ? [...new Set(A.labels.filter((l) => [...l].length === 1 && !/[01]/.test(l)))] : [],
+      e = typeof src === 'string' ? seq(X, wordsA(at, X, src)) : src,
+      els = X.ops.filter((o) => o.el).map((o) => o.name),
+      names = [...opsIn(e)].some((o) => els.includes(o)),
+      t = tester(X, e);
+    if (!t()) {
+      const v = e.neg ? null : t.at();
+      return {
+        ok: false,
+        v: undefined,
+        line: `It is false in 𝔄${v && v.length ? `, for example for ${e.vs.map((x, i) => `${x} = ${lab(A, v[i])}`).join(', ')}` : ''}.`,
+      };
+    }
+    if (names) return { ok: true, v: undefined, line: 'It names elements of 𝔄, so it is about 𝔄 alone.' };
+    if (e.neg)
+      return {
+        ok: true,
+        v: undefined,
+        line: 'It says that an equation fails in 𝔄. Other algebras in V(𝔄), such as the one with a single element, may satisfy the equation.',
+      };
+    if (!e.prem.length && !e.neq) return { ok: true, v: true, line: 'It is an equation, so it holds in all of V(𝔄).' };
+    // as a list of alternatives: with exactly one “=” among them it is a quasi-equation, whatever side the ≠ stands on
+    const alt = e.prem.filter((p) => p.neq).length + (e.neq ? 0 : 1);
+    if (!alt)
+      return {
+        ok: true,
+        v: false,
+        line: 'It is false in the algebra with a single element, so it does not hold in all of V(𝔄).',
+      };
+    if (alt > 1) {
+      let sq = '';
+      if (A.n <= 16) {
+        const P = product([A, A]),
+          f = tester(P, seq(P, typeof src === 'string' ? src : ''));
+        if (P.n ** e.vs.length <= 1e6 && !f()) sq = ' It fails in 𝔄 × 𝔄.';
+      }
+      return {
+        ok: true,
+        v: sq ? false : undefined,
+        line: `It leaves a choice between ${alt} equations, so it is not a quasi-equation. It holds in every subalgebra of 𝔄, but products need not satisfy it.${sq}`,
+      };
+    }
+    let S = null,
+      cd = null;
+    try {
+      cd = latRed(A) ? true : cdv(A, 4000).v;
+      S = siv(A);
+    } catch (x) {
+      if (!(x instanceof Cap)) throw x;
+    }
+    const what = 'It holds in SP(𝔄), as every quasi-equation that is true in 𝔄.';
+    if (!S)
+      return {
+        ok: true,
+        v: null,
+        line: `${what} Whether it holds in V(𝔄) is undecided, because 𝔄 has too many subalgebras or congruences.`,
+      };
+    for (const D of S) {
+      const q = seq(D, src),
+        f = tester(D, q);
+      if (!f()) {
+        const v = f.at();
+        let own = D.n === A.n;
+        try {
+          own = own || cons(A, 1500).some((p) => nbl(p) === D.n && iso(quot(A, p), D));
+        } catch (x) {
+          if (!(x instanceof Cap)) throw x;
+        }
+        return {
+          ok: true,
+          v: false,
+          line: `${what} It fails in V(𝔄): ${own ? '𝔄 has a quotient' : 'a subalgebra of 𝔄 has a quotient'} with ${plural(D.n, 'element')} where it fails for ${q.vs.map((x, i) => `${x} = ${lab(D, v[i])}`).join(', ')}.`,
+          alg: { ...strip(D), name: `${A.name}, quotient` },
+        };
+      }
+    }
+    return cd
+      ? { ok: true, v: true, line: 'It holds in all of V(𝔄), since it holds in every subdirectly irreducible member.' }
+      : { ok: true, v: null, line: `${what} Whether it holds in all of V(𝔄) is not decided here.` };
+  }
+  RUN.conds = (A, { list, ways, types }) => {
+    if (!Array.isArray(list) || list.length > 60) throw new Error('No conditions.');
+    const rows = [];
+    for (const c of list) {
+      const src = (Array.isArray(c.src) ? c.src : []).slice(0, 6).map((s) => String(s).slice(0, 400)),
+        title = String(c.title || src.join(', ')).slice(0, 400);
+      if (c.not) {
+        rows.push({
+          title,
+          v: undefined,
+          lines: ['It says that something fails in 𝔄, so it is about 𝔄 alone.'],
+          terms: [],
+        });
+        continue;
+      }
+      const r = src.map((s) => carry(A, s)),
+        bad = r.find((x) => !x.ok),
+        v = bad
+          ? undefined
+          : r.some((x) => x.v === false)
+            ? false
+            : r.some((x) => x.v === null)
+              ? null
+              : r.some((x) => x.v === undefined)
+                ? undefined
+                : true,
+        own = src.length > 1 || title !== src[0];
+      rows.push({
+        title,
+        v,
+        lines: [
+          ...(own ? [`${src.join('; ')}.`] : []),
+          ...new Set(
+            (bad
+              ? [bad]
+              : src.length > 1 && v === true
+                ? [
+                    r.some((x) => /subdirectly/.test(x.line))
+                      ? r.find((x) => /subdirectly/.test(x.line))
+                      : { line: src.length > 1 ? 'These are equations, so they hold in all of V(𝔄).' : r[0].line },
+                  ]
+                : r
+            ).map((x) => x.line),
+          ),
+        ],
+        terms: [],
+        ...(r.find((x) => x.alg) ? { alg: r.find((x) => x.alg).alg } : {}),
+      });
+    }
+    const w =
+      ways > 1
+        ? [
+            types === 1
+              ? `There are ${ways.toLocaleString('en')} ways to fill in the values you left open, and they all give the same algebra up to isomorphism.`
+              : `This is one of ${types.toLocaleString('en')} algebras, up to isomorphism, that fit your values and conditions.`,
+          ]
+        : ways === 1
+          ? ['Only one algebra fits your values and conditions.']
+          : [];
+    return {
+      v: undefined,
+      title: 'Do the conditions hold in V(𝔄)?',
+      lines: [...w, '𝔄 satisfies all of them. Yes means: every algebra in V(𝔄) does too.'],
+      rows,
+    };
+  };
   // the algebra of n-ary relations on {0,…,m-1} generated by the given relations; its atoms are found by splitting blocks until nothing splits
   function setAlg({ n, m, kind, rels, name }) {
     const P = valuations(m, n),
@@ -8008,6 +8766,11 @@ function engine() {
       w.push(`${h.v} = ${lab(A, hit)}`);
       h = h.a;
     }
+    let up = null;
+    if (ok && free.length && !/[∀∃]|\b(?:forall|exists|or|not)\b/i.test(src) && (latRed(A) ? A.n <= 64 : A.n <= 8))
+      try {
+        up = carry(A, src);
+      } catch {}
     return {
       v: ok,
       title: src,
@@ -8020,7 +8783,9 @@ function engine() {
           : ok
             ? 'It is true in 𝔄.'
             : 'It is false in 𝔄.',
+        ...(up && up.ok ? [up.line] : []),
       ],
+      ...(up && up.ok && up.alg ? { alg: up.alg } : {}),
     };
   };
   // subalgebras and congruences from generators, with the reason
@@ -11531,10 +12296,9 @@ function engine() {
   let finder = null;
   const search1 = ({ n, ops, idem: id, comm, eqs, cond: cn, stop, cap, ms = 600000 }) => {
     const A = { name: 'found', n, ops: ops.map((o) => ({ name: o.name, ar: o.ar, t: Array(n ** o.ar).fill(0) })) },
-      conv = (t) => (t.v !== undefined ? { v: t.v } : { o: t.o.name, a: t.a.map(conv) }),
       Es = eqs.map((s) => seq(A, s)),
       neg = Es.filter((e) => e.neg).map((e) => tester(A, e)),
-      ax = Es.filter((e) => !e.neg).map((e) => ({ l: conv(e.l), r: conv(e.r) }));
+      ax = Es.filter((e) => !e.neg).map(axOf);
     for (const o of ops) {
       if (id && o.ar) ax.push({ l: { o: o.name, a: Array(o.ar).fill({ v: 'x' }) }, r: { v: 'x' } });
       if (comm && o.ar === 2)
@@ -11603,17 +12367,78 @@ function engine() {
     post(true, r.done && !(stop && found >= stop));
     return { v: undefined, title: 'Search', lines: [], found, und, classes, raw, complete: r.done };
   };
-  // equations of a search: = has to hold, ≤ is read with ∧, and ≠ has to fail for some values
+  // words for the signs of a condition: “if … then …”, “implies”, “and”
+  const ALL = /^\s*(?:(?:for all|∀)\s*[t-z][0-9₀-₉]*(?:\s*,\s*[t-z][0-9₀-₉]*)*\s*[:.,]?\s*)+/i,
+    wordsC = (s) =>
+      s
+        .replace(/<=>|⟺|⇔|\biff\b/gi, '⇔')
+        .replace(ALL, '')
+        .replace(/^\s*if\s+/i, '')
+        .replace(/=>|⟹|\b(?:implies|then)\b/gi, '⇒')
+        .replace(/!=/g, '≠')
+        .replace(/<=|=<|\bleq\b/g, '≤')
+        .replace(/>=|\bgeq\b/g, '≥')
+        .replace(/&&|⩓|\band\b/gi, ',')
+        .replace(/,\s*⇒/g, ' ⇒');
+  // conditions of a search. An equation has to hold for all values, ≤ is read with ∧, and l ≠ r alone has to fail for some values.
+  // After “… ⇒” the premises are in prem, and there ≠ means different for these values. The result: {l,r,neq,prem,vs,neg}
   const seq = (A, src) => {
-    const s = typed(A, src),
-      m = /≠|!=|≤|<=|=</.exec(s);
-    if (!m) return { ...parseEq(A, s), neg: false };
-    const e = parseEq(A, s.slice(0, m.index) + ' = ' + s.slice(m.index + m[0].length));
-    if (/≠|!=/.test(m[0])) return { ...e, neg: true };
-    const M = A.ops.find((o) => o.name === '∧' && o.ar === 2);
-    if (!M) throw new Error('≤ needs an operation called ∧.');
-    return { l: { o: M, a: [e.l, e.r] }, r: e.l, vs: e.vs, neg: false };
+    const s = typed(A, wordsC(String(src)));
+    if (s.includes('⇔')) throw new Error('Write the two directions as two conditions, each with ⇒.');
+    const part = s.split('⇒');
+    if (part.length > 2) throw new Error(`Use one ⇒ in “${String(src).trim()}”.`);
+    const vs = [];
+    const lit = (t) => {
+      const m = /[≠≤≥]/.exec(t);
+      if (!m && !/[=≈]/.test(t))
+        throw new Error(
+          t.trim()
+            ? `“${t.trim()}” is not an equation. Write =, ≤ or ≠ in it.`
+            : `Something is missing in “${String(src).trim()}”.`,
+        );
+      const e = parseEq(A, m ? t.slice(0, m.index) + ' = ' + t.slice(m.index + 1) : t);
+      for (const v of e.vs) if (!vs.includes(v)) vs.push(v);
+      if (!m) return { l: e.l, r: e.r, neq: false };
+      if (m[0] === '≠') return { l: e.l, r: e.r, neq: true };
+      const M = A.ops.find((o) => o.name === '∧' && o.ar === 2);
+      if (!M) throw new Error(`${m[0]} needs an operation called ∧.`);
+      const [a, b] = m[0] === '≤' ? [e.l, e.r] : [e.r, e.l];
+      return { l: { o: M, a: [a, b] }, r: a, neq: false };
+    };
+    if (part.length === 1) {
+      const c = lit(s);
+      return { l: c.l, r: c.r, neq: false, prem: [], vs, neg: c.neq };
+    }
+    const P = splitC(part[0]);
+    if (!P.length) throw new Error(`Write a premise before ⇒ in “${String(src).trim()}”.`);
+    const prem = P.map(lit),
+      c = lit(part[1]);
+    return { ...c, prem, vs, neg: false };
   };
+  // at commas outside brackets
+  const splitC = (t) => {
+    const r = [];
+    let d = 0,
+      c = '';
+    for (const x of t) {
+      if (x === '(') d++;
+      if (x === ')') d--;
+      if (x === ',' && d <= 0) {
+        r.push(c);
+        c = '';
+      } else c += x;
+    }
+    r.push(c);
+    return r.map((x) => x.trim()).filter(Boolean);
+  };
+  // for the finder: an equation, or premises that fail or a conclusion that holds
+  const plainT = (t) => (t.v !== undefined ? { v: t.v } : { o: t.o.name, a: t.a.map(plainT) }),
+    axOf = (e) => {
+      const c = { l: plainT(e.l), r: plainT(e.r) };
+      return e.prem.length || e.neq
+        ? { lits: [...e.prem.map((p) => ({ l: plainT(p.l), r: plainT(p.r), neq: !p.neq })), { ...c, neq: e.neq }] }
+        : c;
+    };
   // the test as a function that reads the tables of A as they are at the moment
   const tester = (A, e) => {
     const n = A.n,
@@ -11641,11 +12466,17 @@ function engine() {
       },
       a = comp(e.l),
       b = comp(e.r),
+      q = !!e.neq,
+      P = (e.prem || []).map((p) => [comp(p.l), comp(p.r), !!p.neq]),
       V = valuations(n, e.vs.length);
-    return () => {
-      for (const v of V) if (a(v) !== b(v)) return e.neg;
-      return !e.neg;
-    };
+    // the values at which it fails, or null if it holds for all of them
+    const at = () => {
+        for (const v of V) if ((a(v) === b(v)) === q && P.every(([x, y, d]) => (x(v) !== y(v)) === d)) return v;
+        return null;
+      },
+      f = () => (at() !== null) === e.neg;
+    f.at = at;
+    return f;
   };
   /* Boolean algebras with extra operations. The Boolean part is fixed, so only the extra tables are tried, and the only
      symmetries left are the permutations of the atoms. kind: 'normal' (additive in each place, 0 if a place is 0), 'additive', 'monotone', 'any'. */
@@ -11671,8 +12502,10 @@ function engine() {
             t.a.forEach(go);
           }
         };
-      go(e.l);
-      go(e.r);
+      for (const q of [e, ...e.prem]) {
+        go(q.l);
+        go(q.r);
+      }
       return [...s];
     };
     const Es = eqs
@@ -12020,9 +12853,8 @@ function engine() {
       };
     // too many tables: build them cell by cell from the equations, or draw them at random when there are none to help
     if (finder && (kind !== 'any' || Es.some((x) => !x.e.neg && x.u.length))) {
-      const conv = (t) => (t.v !== undefined ? { v: t.v } : { o: t.o.name, a: t.a.map(conv) }),
-        v = (s) => ({ v: s }),
-        ax = Es.filter((x) => !x.e.neg && x.u.length).map(({ e }) => ({ l: conv(e.l), r: conv(e.r) }));
+      const v = (s) => ({ v: s }),
+        ax = Es.filter((x) => !x.e.neg && x.u.length).map((x) => axOf(x.e));
       if (kind !== 'any')
         for (const o of X)
           for (let p = 0; p < o.ar; p++) {
@@ -12063,11 +12895,15 @@ function engine() {
   };
   let core = null;
   const search0 = (p) =>
-    p.base === 'bool'
-      ? search3(p)
-      : finder && p.eqs.some((s) => !/≠|!=|\\neq?\b/.test(s)) && p.n ** p.ops.reduce((s, o) => s + p.n ** o.ar, 0) > 2e4
-        ? search1(p)
-        : search2(p);
+    p.base === 'atoms'
+      ? search4(p)
+      : p.base === 'bool'
+        ? search3(p)
+        : finder &&
+            p.eqs.some((s) => !/≠|!=|\\neq?\b/.test(s) || /⇒|=>|⟹|\bthen\b|\bimplies\b/.test(s)) &&
+            p.n ** p.ops.reduce((s, o) => s + p.n ** o.ar, 0) > 2e4
+          ? search1(p)
+          : search2(p);
   const search2 = ({ n, ops, idem: id, comm, eqs, cond: cn, stop, cap, ms = 600000 }) => {
     const A = { name: 'found', n, ops: ops.map((o) => ({ name: o.name, ar: o.ar, t: Array(n ** o.ar).fill(0) })) };
     const cells = [],
@@ -12301,6 +13137,12 @@ function engine() {
     subAlg,
     boolDisc,
     fromAtoms,
+    atomPlan,
+    words: (t) => t.split('\n').map(wordsC).join('\n'),
+    carry,
+    withEls,
+    seq,
+    tester,
     tableOps,
     setAlg,
     rep2,

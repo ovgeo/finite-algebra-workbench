@@ -2418,6 +2418,8 @@
   };
   const FA = {
     'Boolean algebra with f': ['ab', 'f(0) = 0\nf(a) = b\nf(b) = 1\nf(1) = 1'],
+    'f with conditions': ['ab', 'f(a) = b\nf(f(x)) = f(x)\nx ≤ y ⇒ f(x) ≤ f(y)'],
+    'Closure operator': ['abc', 'f(a) = ab\nf is a closure operator'],
     'Cylindric, n = 2': ['abcd', 'c0: ac|bd\nc1: ab|cd\nd01 = ad'],
     'Cylindric, not representable': ['eabcf', 'c0: ec|abf\nc1: eab|cf\nd01 = ef'],
     'Cylindric, n = 3 (equality patterns)': [
@@ -2454,18 +2456,128 @@
   const known = (B) =>
     B.ops.some((o) => /^c[₀-₉]$/.test(o.name)) ||
     (B.ops.some((o) => o.name === ';') && B.ops.some((o) => o.name === 'conv') && B.ops.some((o) => o.name === 'Id'));
-  $('a-form').onsubmit = (e) => {
+  /* values and conditions: without conditions the algebra is ready, otherwise all ways to fill in the rest are searched for */
+  let aNo = 0,
+    aRun = false,
+    aHits = [],
+    aList = null;
+  const aShow = () => {
+      $('a-hits').innerHTML = aHits
+        .map((B, i) => `<button type="button" data-h="${i}">${esc(B.desc)}</button>`)
+        .join('');
+    },
+    aEnd = () => {
+      aRun = false;
+      $('a-stop').hidden = true;
+    };
+  const made = (B, ext) => {
+    show();
+    const N = open(B);
+    if (known(N)) runTask('axioms', 'Axioms', {}, N, true);
+    if (ext) runTask('conds', 'Do the conditions hold in V(𝔄)?', ext, N, true);
+    $('g-new').focus({ preventScroll: true });
+  };
+  $('a-stop').onclick = () => hunt.stop();
+  $('a-form').onsubmit = async (e) => {
     e.preventDefault();
-    const m = $('a-msg');
+    const m = $('a-msg'),
+      st = $('a-stat'),
+      N = (x) => x.toLocaleString('en');
+    if (aRun) hunt.stop();
+    const my = ++aNo;
+    m.textContent = st.textContent = '';
+    aHits = [];
+    aShow();
+    $('a-ord').textContent = '';
+    const name = $('a-name').value.trim() || 'From atoms',
+      atoms = $('a-at').value;
+    let P;
     try {
-      const B = E.fromAtoms($('a-name').value.trim() || 'From atoms', $('a-at').value, $('a-ops').value);
-      m.textContent = '';
-      show();
-      const N = open(B);
-      if (known(N)) runTask('axioms', 'Axioms', {}, N, true);
-      $('g-new').focus({ preventScroll: true });
+      P = E.atomPlan(name, atoms, $('a-ops').value);
+      if (P.alg) {
+        made(P.alg);
+        return;
+      }
     } catch (x) {
       m.textContent = x.message;
+      return;
+    }
+    hunt.stop();
+    aRun = true;
+    $('a-stop').hidden = false;
+    st.textContent = 'Searching…';
+    const list = P.plan.conds;
+    let seen = null;
+    try {
+      const r = await hunt.ask(
+        'search',
+        null,
+        { base: 'atoms', name, atoms, plan: P.plan, stop: 100, ms: 60000 },
+        null,
+        (d) => {
+          if (my !== aNo) return;
+          seen = d;
+          aHits.push(...d.out);
+          aShow();
+          if (!d.done) st.textContent = `Searching… ${N(d.ways)} way${d.ways === 1 ? '' : 's'} found so far.`;
+        },
+      );
+      if (my !== aNo) return;
+      aEnd();
+      if (!r.ways) {
+        st.textContent = '';
+        m.textContent = !r.complete
+          ? 'Nothing was found in one minute, but not everything has been tried, so there may still be such an algebra.'
+          : r.clash && r.clash.length > 1
+            ? `There is no such algebra. These exclude each other: ${r.clash.join('; ')}.`
+            : r.clash && r.clash.length
+              ? `There is no such algebra: ${r.clash[0]} is impossible with these atoms.`
+              : 'There is no such algebra.';
+        return;
+      }
+      if (r.complete && r.types === 1) {
+        st.textContent = '';
+        const B = aHits[0];
+        aHits = [];
+        aShow();
+        made(B, { list, ways: r.ways, types: 1 });
+        return;
+      }
+      aHits.sort((x, y) => x.w - y.w);
+      aShow();
+      aList = { list, ways: r.ways, types: r.complete ? r.types : 0 };
+      $('a-ord').textContent = r.ops.length
+        ? `Values are listed for ${r.order.length < 1 << [...atoms.replace(/[\s,]+/g, '')].length ? r.order.slice(0, 8).join(', ') + ', …' : r.order.join(', ')}, in this order. The smallest values come first.`
+        : '';
+      st.textContent =
+        (r.complete
+          ? !r.iso
+            ? `${N(r.ways)} ways to fill in the rest.`
+            : r.types === r.ways
+              ? `${N(r.ways)} ways to fill in the rest, no two of them isomorphic.`
+              : `${N(r.ways)} ways to fill in the rest, ${N(r.types)} up to isomorphism.`
+          : `At least ${N(r.ways)} ways to fill in the rest. Not all have been tried.`) +
+        (aHits.length < r.types || !r.complete
+          ? ` ${N(aHits.length)} are listed; another value or condition narrows them down.`
+          : '') +
+        ' Tap one to open it.';
+    } catch (x) {
+      if (my !== aNo) return;
+      aEnd();
+      if (x.message === 'stopped') {
+        st.textContent = seen && seen.ways ? `Stopped after ${N(seen.ways)} ways. Tap one to open it.` : 'Stopped.';
+        aList = { list, ways: 0, types: 0 };
+      } else {
+        st.textContent = '';
+        m.textContent = x.message;
+      }
+    }
+  };
+  $('a-hits').onclick = (e) => {
+    const b = e.target.closest('[data-h]');
+    if (b) {
+      made(aHits[+b.dataset.h], aList);
+      scrollTo({ top: 0 });
     }
   };
   /* algebras from axioms: the axioms are handed to the search */
@@ -2488,7 +2600,7 @@
     try {
       const ax = $('y-ax').value;
       if (!ax.trim()) throw new Error('Write at least one axiom.');
-      const S = Q.parse(E.detex(ax), null).sig;
+      const S = Q.parse(E.words(E.detex(ax)).replace(/⇒/g, ',').replace(/≠/g, '='), null).sig;
       if (!S.size) throw new Error('The axioms contain no operation.');
       const ops = [...S].map(([o, n]) => `${o === '⁻¹' ? 'inv' : o}/${n}`);
       if ([...S.values()].some((k) => k > 3)) throw new Error('The search takes operations with at most 3 arguments.');
@@ -3468,10 +3580,14 @@
   $('s-hits').onclick = (e) => {
     const b = e.target.closest('[data-h]');
     if (b) {
-      open({ ...hitsA[+b.dataset.h], name: 'Search result' });
+      const N = open({ ...hitsA[+b.dataset.h], name: 'Search result' }),
+        l = eqsA.filter((s) => /⇒/.test(E.words(s)));
+      if (l.length)
+        runTask('conds', 'Do the conditions hold in V(𝔄)?', { list: l.map((s) => ({ title: s, src: [s] })) }, N, true);
       scrollTo({ top: 0 });
     }
   };
+  let eqsA = [];
   let runNo = 0;
   const runS = () => {
     const m = $('s-stat'),
@@ -3525,6 +3641,7 @@
       return;
     }
     hitsA = [];
+    eqsA = p.eqs;
     showA();
     $('s-run').disabled = true;
     $('s-halt').disabled = false;
@@ -3543,7 +3660,7 @@
         $('s-bar').firstChild.style.width = 100 * (d.done && d.complete ? 1 : d.part || 0) + '%';
         m.textContent =
           (d.done && d.complete
-            ? `Complete: ${N(d.found)} isomorphism type${d.found === 1 ? '' : 's'}, out of ${N(d.classes)} that satisfy the equations.`
+            ? `Complete: ${N(d.found)} isomorphism type${d.found === 1 ? '' : 's'}, out of ${N(d.classes)} that satisfy the conditions.`
             : `${N(d.found)} found among ${N(d.classes)} isomorphism types so far.`) +
           u +
           (d.found > hitsA.length ? ` The first ${hitsA.length} are listed.` : '');
@@ -3552,7 +3669,7 @@
       const all = d.done && d.complete && d.i >= d.total;
       m.textContent =
         (all
-          ? `Complete: ${N(d.found)} isomorphism type${d.found === 1 ? '' : 's'}, out of ${N(d.classes)} that satisfy the equations.`
+          ? `Complete: ${N(d.found)} isomorphism type${d.found === 1 ? '' : 's'}, out of ${N(d.classes)} that satisfy the conditions.`
           : d.complete
             ? `${N(d.found)} found after ${N(d.i)} of ${N(d.total)} tables.`
             : `${N(d.found)} found in a random sample of ${N(d.i)} tables. There are too many to try them all.`) +

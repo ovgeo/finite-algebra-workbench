@@ -10,6 +10,7 @@ const tests = [
   'notation.js',
   'boolean-search.js',
   'functions.js',
+  'conditions.js',
   'tables.js',
   'monotone.js',
   'typesetting.js',

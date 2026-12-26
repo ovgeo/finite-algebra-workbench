@@ -13,10 +13,10 @@ You enter an algebra 𝔄 by its operation tables, by formulas, from atoms or re
 - **The variety V(𝔄):** subdirectly irreducible members, lattice of subvarieties, free algebras, congruence extension, amalgamation, surjective epimorphisms and more.
 - **The logic of 𝔄:** algebraizability, deduction theorem, Beth properties, interpolation, admissible rules. Classical, modal, intuitionistic, inquisitive, many-valued, two-variable and arrow logics are ready to start from.
 - **Theories:** the meaning algebras of the models and the Lindenbaum algebra of a theory, with the lattice of theories above it. In the other direction, axioms for a theory whose Lindenbaum algebra is a given algebra, and translations between consequences and quasi-equations.
-- **Boolean algebras with functions:** any function, given by single values, by a formula, or as the additive or monotone function with given values. The page shows which laws it satisfies.
+- **Boolean algebras with new operations:** you give values, formulas and conditions, such as f(a) = b, x ≤ y ⇒ f(x) ≤ f(y) or “f is a closure operator”. The page finds every way to fill in the rest, or names the conditions that exclude each other. It also says which conditions carry over to V(𝔄).
 - **Cylindric and relation algebras:** axioms one by one, representability in dimension 2, set algebras from relations, neat reducts.
 - **Reasoning from axioms:** a proof or a finite counterexample for an equation, and algebras given by generators and relations.
-- **Search:** all algebras with up to 8 elements, or Boolean algebras with operators with up to 16, that satisfy given equations and properties, up to isomorphism. You can start from lattices, groups, modal algebras, cylindric algebras and other kinds.
+- **Search:** all algebras with up to 8 elements, or Boolean algebras with operators with up to 16, that satisfy given equations, if-then conditions and properties, up to isomorphism. You can start from lattices, groups, modal algebras, cylindric algebras and other kinds.
 
 Formulas can be typed in LaTeX, in plain keyboard notation, or with the symbols themselves. Results can be exported to LaTeX, and each has a link that opens the same algebra with the question answered.
 

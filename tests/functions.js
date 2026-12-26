@@ -1,14 +1,28 @@
 // Operations given by values, formulas or properties, the laws shown for them, and homomorphisms against a direct search through all maps.
 const E = require('../engine.js')();
+E.setFinder(require('../eq.js')());
+let first = null;
+E.setEmit((o) => {
+  if (!first && o.out && o.out.length) first = o.out[0];
+});
 let n = 0,
   bad = 0;
 const no = (...x) => {
   bad++;
   console.log('BAD', ...x);
 };
+// with conditions: the first algebra that is found, which has the smallest values
+const make = (at, s) => {
+  const P = E.atomPlan('t', at, s);
+  if (P.alg) return P.alg;
+  first = null;
+  const r = E.RUN.search(null, { base: 'atoms', atoms: at, plan: P.plan });
+  if (!first) throw new Error(r.clash.join('; '));
+  return first;
+};
 const go = (at, s) => {
   try {
-    const X = E.fromAtoms('t', at, s);
+    const X = make(at, s);
     return X.ops
       .slice(5)
       .map((o) => o.name + '/' + o.ar + ' ' + [...o.t].map((v) => X.labels[v]).join(' '))
@@ -40,13 +54,9 @@ is('ab', 'f is monotone\nf(a) = b', 'f/1 0 b 0 b');
 is('abc', 'f is monotone\nf(a) = b, f(bc) = c', 'f/1 0 b 0 b 0 b c 1'.replace('c 1', 'c bc'));
 is('ab', 'f(0) = a\nf is additive', 'f/1 a a a a');
 is('ab', 'f \\text{ is monotone}\nf(ab) = a', 'f/1 0 0 0 a');
-is(
-  'ab',
-  'f is additive\nf(a) = b\nf(ab) = a',
-  /cannot be additive with these values: f\(1\) would be f\(a\) ∨ f\(b\) = b, not a/,
-);
-is('ab', 'f is additive\nf(0)=a\nf(b)=b', /f\(0\) = a is not below f\(b\) = b/);
-is('ab', 'f is monotone\nf(a) = b\nf(ab) = a', /a ≤ 1, but f\(a\) = b is not below f\(1\) = a/);
+is('ab', 'f is additive\nf(a) = b\nf(ab) = a', /^ERR f\(a\) = b; f\(1\) = a; f is additive$/);
+is('ab', 'f is additive\nf(0)=a\nf(b)=b', /^ERR f\(0\) = a; f\(b\) = b; f is additive$/);
+is('ab', 'f is monotone\nf(a) = b\nf(ab) = a', /^ERR f\(a\) = b; f\(1\) = a; f is monotone$/);
 is('ab', 'f is nice', /additive.*monotone/);
 is('ab', 'f(x) = g(x)', /g/);
 is('ab', 'f(x) = y', /neither an atom nor a variable/);
@@ -57,7 +67,34 @@ is('ab', 'e = a ∨ b', 'e/0 1');
 is('ab', 'f = 0 b a 1', 'f/1 0 b a 1');
 is('ab', 'f(a) = b\nf(a) = a', /two different/);
 is('ab', 'f(a) = b\nf(a) = b', 'f/1 0 b 0 0');
-is('ab', 'f(a,b) = a\nf is additive', /one argument/);
+is('ab', 'f(a,b) = a\nf is additive', 'f/2 0 0 0 0 0 0 a a 0 0 0 0 0 0 a a');
+is('ab', 'f(a) = b\nf is commutative', /two arguments/);
+is('ab', 'f = 0 0 0 0 | 0 a 0 a | 0 0 b b | 0 a b 1', 'f/2 0 0 0 0 0 a 0 a 0 0 b b 0 a b 1');
+// conditions are recognised, however they are written
+for (const s of [
+  'f(f(x)) = f(x)',
+  'f is idempotent',
+  'f(x) = f(f(x))',
+  '\\forall x: f(f(x)) = f(x)',
+  'ffx = fx',
+  'f(f(x)) \\approx f(x)',
+  'f \\text{ is idempotent}',
+])
+  is('ab', s, 'f/1 0 0 0 0');
+for (const s of [
+  'x ≤ y ⇒ f(x) ≤ f(y)\nf(a) = a',
+  'if x ≤ y then f(x) ≤ f(y)\nf(a) = a',
+  'x \\leq y \\implies f(x) \\leq f(y)\nf(a) = a',
+  'x <= y => f(x) <= f(y)\nf(a) = a',
+  'f(x) ≤ f(x ∨ y)\nf(a) = a',
+  'f is order-preserving\nf(a) = a',
+  'f(y) ≥ f(x ∧ y)\nf(a) = a',
+])
+  is('ab', s, 'f/1 0 a 0 a');
+is('ab', 'f(x) ≤ c', /neither an atom/);
+is('ab', 'f(a) = b\ne = f(a)', 'f/1 0 b 0 0 | e/0 b');
+is('ab', 'g(x) = f(x)\nf(a) = b', /Put the lines for f first/);
+
 is('abc', 'f(ab) = c', 'f/1 0 0 0 c 0 0 0 0');
 is('eaăb', 'conv: e→e, a→ă, ă→a, b→b', /^conv\/1/);
 is('fgh', 'k(x) = x ∨ f', 'k/1 f f fg fg fh fh 1 1');
@@ -108,10 +145,7 @@ for (let i = 0; i < 120; i++) {
       no('laws', [...f], s);
   }
 }
-console.log(
-  '  laws shown:',
-  JSON.stringify(rows(E.fromAtoms('t', 'ab', '◇: a→ab, b→b\nf is monotone\nf(ab) = a\ng(x) = ¬x ∨ a'))),
-);
+console.log('  laws shown:', JSON.stringify(rows(make('ab', '◇: a→ab, b→b\nf is monotone\nf(ab) = a\ng(x) = ¬x ∨ a'))));
 for (const [g, k] of [
   ['Groups, rings', 'S₃'],
   ['Heyting', 'Heyting chain of 4'],

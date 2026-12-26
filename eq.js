@@ -226,7 +226,12 @@ function eqlogic() {
       if (!line) continue;
       const p = parser(norm(line), sig, mul, rel),
         l = p.list();
-      if (!p.end()) p.err('There is something left over');
+      if (!p.end())
+        p.err(
+          p.at('⇒') || p.at('≠')
+            ? 'The prover takes only equations and ≤ as axioms. For if-then conditions and ≠, use the search or “From axioms” under New. This is'
+            : 'There is something left over',
+        );
       for (const e of l) ax.push({ l: e[0], r: e[1], src: line });
     }
     let prem = [],
@@ -1320,7 +1325,8 @@ function eqlogic() {
   }
 
   /* ---------- finite counterexamples ---------- */
-  // looks for a model with exactly n elements of the axioms and premises in which one goal equation fails (or, without a goal, any model)
+  // looks for a model with exactly n elements of the axioms and premises in which one goal equation fails (or, without a goal, any model).
+  // an axiom is an equation {l,r}, or {lits:[{l,r,neq}]}: for all values of the variables, one of these equations holds (fails, with neq)
   function find1(prob, n, { ms = 20000, t0 = now(), goal = 0, all = null, cap = 0, fix = null } = {}) {
     const ops = [],
       ix = new Map();
@@ -1357,7 +1363,7 @@ function eqlogic() {
       for (const [o, t] of fix) {
         const p = ops[ix.get(o)];
         for (let i = 0; i < p.cells; i++) val[p.at + i] = t[i];
-      }
+      } // -1: still open
     // clauses: an equation with its variables numbered; sk turns goal variables into constants
     const cl = [];
     const comp = (t, vs) => {
@@ -1374,6 +1380,11 @@ function eqlogic() {
     };
     for (const e of prob.ax) {
       const vs = [];
+      if (e.lits) {
+        const m = e.lits.map((q) => ({ l: comp(q.l, vs), r: comp(q.r, vs), neq: !!q.neq }));
+        cl.push({ m, k: vs.length });
+        continue;
+      }
       const l = comp(e.l, vs),
         r = comp(e.r, vs);
       cl.push({ l, r, k: vs.length, neq: false });
@@ -1429,9 +1440,34 @@ function eqlogic() {
       (watch[c] || (watch[c] = [])).push(q);
       trail.push(-c - 1);
     };
+    // several alternatives: done when one holds; when all but one are out, the last one is treated as an equation of its own
+    const many = (q, c, env) => {
+      const w = [];
+      let last = null;
+      for (const e of c.m) {
+        const a = ev(e.l, env, false),
+          b1 = block,
+          b = ev(e.r, env, false),
+          b2 = block;
+        if (a >= 0 && b >= 0) {
+          if ((a === b) !== e.neq) return true;
+          continue;
+        }
+        w.push(a < 0 ? b1 : b2);
+        last = e;
+      }
+      if (!w.length) return false;
+      if (w.length === 1) return one(q, last, env);
+      put(w[0], q);
+      if (w[1] !== w[0]) put(w[1], q);
+      return true;
+    };
     const visit = (q) => {
       const { c, env } = inst[q];
       steps++;
+      return c.m ? many(q, c, env) : one(q, c, env);
+    };
+    const one = (q, c, env) => {
       top = -1;
       const a = ev(c.l, env, true),
         b1 = block,
@@ -1490,7 +1526,7 @@ function eqlogic() {
       ops: ops.map((p) => ({ name: p.o, ar: p.a, sk: p.sk, t: Array.from(val.subarray(p.at, p.at + p.cells)) })),
     });
     const byMax = Array.from({ length: n + 1 }, () => []);
-    for (let c = 0; c < total; c++) byMax[maxArg[c] + 1].push(c);
+    for (let c = 0; c < total; c++) if (val[c] < 0) byMax[maxArg[c] + 1].push(c);
     // elements that no choice has mentioned yet are interchangeable, so one new element at a time is enough
     const go = (mdn) => {
       if ((steps & 1023) < 40 && now() - t0 > ms) {
