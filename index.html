@@ -113,6 +113,8 @@ summary::-webkit-details-marker{display:none}#g-more>summary::after,#g-set>summa
 #s-bar{height:6px;background:var(--bg);margin:14px 0 8px}#s-bar i{display:block;height:100%;width:0;background:var(--ink)}#s-hits,#a-hits{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:6px;margin-top:12px}#s-hits button,#a-hits button{text-align:left;font-size:15px;overflow-wrap:anywhere;white-space:pre-wrap}@media(max-width:820px){.sg{grid-template-columns:minmax(0,1fr)}}</style>
 <style>.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 44px}.two label{display:block;margin:10px 0 4px}.two select,.two input:not([type=checkbox]){width:100%}.two .row{margin-top:12px}.two .row input,.two .row select{width:auto}.two .set label{display:grid;margin:0}@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}</style>
 <style>.kn{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.kn p{margin:0;max-width:none}.kn .sm{margin-top:2px}.kn .row{flex-wrap:nowrap;gap:6px}.kn .tag{font-size:15px}#kn-l h3{margin:26px 0 10px}#kn-n{margin-left:8px}@media(max-width:600px){.kn{grid-template-columns:minmax(0,1fr)}.kn .row{margin-top:6px}}</style>
+<style>.df{display:inline;min-height:0;min-width:0;width:auto;padding:0;margin:0;border:0;border-radius:0;background:none;color:inherit;font:inherit;text-align:inherit;white-space:normal;text-decoration:underline dotted var(--mid) 1px;text-underline-offset:4px;cursor:help}@media(pointer:coarse){.df{padding:6px 0}}.df:hover{background:none;color:inherit;text-decoration-color:currentColor;text-decoration-thickness:2px}
+#df{position:fixed;z-index:60;width:min(440px,calc(100vw - 24px));max-height:min(70vh,520px);overflow:auto;background:var(--bg);color:var(--ink);border:2px solid var(--ink);padding:14px 16px}#df:focus{outline:none}#df header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}#df h3{margin:8px 0 0}#df p{font-size:15px;margin:0 0 10px}#df .sm{font-size:14px;margin:0}#df [data-back]{margin-top:12px}@media(max-width:600px){#df{left:0;right:0;bottom:0;width:auto;max-height:65vh;border-width:2px 0 0;padding-bottom:max(16px,env(safe-area-inset-bottom))}}</style>
 <section class="band"><div class="in"><h2>More tools</h2>
 <details class="fold" id="f-logic"><summary><h2 id="s-logic">𝔄 as the semantics of a logic</h2><span>Algebraizability, completeness, deduction theorem, Beth properties, interpolation, admissible rules.</span></summary><div class="fb">
 <p>Formulas are the terms of 𝔄 and models are the valuations into 𝔄. Choose which values count as true. The result follows chapter 4 of <em>Universal Algebraic Logic</em> and covers algebraizability, completeness, a deduction theorem, the Beth properties and interpolation, with formulas wherever something fails.</p>
@@ -186,7 +188,7 @@ summary::-webkit-details-marker{display:none}#g-more>summary::after,#g-set>summa
 </div></section>
 
 </main>
-<footer class="band" style="padding-top:0"><div class="in"><p class="sm" id="foot">Finite algebra workbench 1.5.0 by İhsan Övge Öztürk. Built with Claude.</p></div></footer>
+<footer class="band" style="padding-top:0"><div class="in"><p class="sm" id="foot">Finite algebra workbench 1.6.0 by İhsan Övge Öztürk. Built with Claude.</p></div></footer>
 <script>
 {const f=document.getElementById('foot'),add=(t,u,top)=>{const a=document.createElement('a');a.href=u;a.textContent=t;a.target=top?'_blank':'_top';a.rel='noopener';f.append(' ',a)};
 // on GitHub Pages the address says where the code is
@@ -201,7 +203,7 @@ const WB={parts:{},on:false,
   boot(d){if(this.on)return;this.on=true;this.parts.any.start(d?.any);this.route()}};
 addEventListener('hashchange',()=>WB.route());
 </script>
-<script src="math.js"></script><script src="core.js"></script><script src="engine.js"></script><script src="eq.js"></script><script src="link.js"></script><script src="known.js"></script><script src="app.js"></script>
+<script src="math.js"></script><script src="glossary.js"></script><script src="core.js"></script><script src="engine.js"></script><script src="eq.js"></script><script src="link.js"></script><script src="known.js"></script><script src="app.js"></script>
 <script>
 if(window.claude?.hot?.ready)window.claude.hot.ready(d=>WB.boot(d));else WB.boot(window.claude?.hot?.data);
 setTimeout(()=>WB.boot(),1200);

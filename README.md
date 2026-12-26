@@ -45,6 +45,7 @@ node tests/run-all.js
 | `engine.js` | algebras, congruences, terms, varieties, logic, examples |
 | `eq.js` | prover, proof checker, finite counterexamples, generators and relations |
 | `math.js` | notation: letters, indices and powers in the page and in the LaTeX export |
+| `glossary.js` | definitions of the terms with a dotted line, with examples and sources, and the box that shows them |
 | `core.js` | fast decisions for Boolean algebras with one unary operation |
 | `link.js` | links to results |
 | `known.js` | published results to compare with |

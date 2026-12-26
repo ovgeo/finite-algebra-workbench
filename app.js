@@ -5,6 +5,8 @@
     $ = (i) => document.getElementById(i),
     esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const { math } = NOTATION;
+  // first the terms that have a definition, then the mathematics inside and around them
+  GLOSSARY.watch(document.getElementById('v-any'));
   NOTATION.watch(document.getElementById('v-any'));
   let lib = [],
     cur = 0,
@@ -960,7 +962,7 @@
         .join('')}</div>`;
     if (m) {
       const l = about(B, m.i);
-      h += `<h3>The operation ${esc(B.ops[m.i].name)}</h3>${l.map((x) => `<p class="sm" style="margin:0 0 6px">${esc(x)}</p>`).join('')}<p class="sm" style="margin:0">All its values are in the Tables tab.</p>`;
+      h += `<h3>The operation ${esc(B.ops[m.i].name)}</h3><div class="opk">${l.map((x) => `<p class="sm" style="margin:0 0 6px">${esc(x)}</p>`).join('')}</div><p class="sm" style="margin:0">All its values are in the Tables tab.</p>`;
     }
     const chips = (t, D, N, names, skip) => {
       if (!D) return '<p class="sm">Computing…</p>';
@@ -1796,7 +1798,8 @@
             (c.r ? terms(c.r) + proofH(c) + btns(c.r) + more(c.r) : '') +
             '</article>',
         )
-        .join('') || '<p class="sm">Results appear here.</p>';
+        .join('') ||
+      '<p class="sm">Results appear here. Tap a word with a dotted line under it to see its definition.</p>';
   }
   const more = (r) =>
     r.atoms || r.laws || r.back || (r.mean && r.alg)

@@ -9389,7 +9389,7 @@ function engine() {
             const s4 = ext && id,
               b = R.every((x) => L.le(x, B.N(f[B.N(f[x])])));
             if (s4) w.push(b ? 'the S5 axioms hold' : 'the S4 axioms hold');
-            else if (id) w.push('the K4 axioms hold');
+            else if (R.every((x) => L.le(f[f[x]], f[x]))) w.push('the K4 axioms hold');
             if (!s4 && b) w.push('the KB axioms hold');
             if (R.every((x) => f[x] === f[B.M(x, B.N(f[x]))])) w.push('the GL axioms hold');
           }
