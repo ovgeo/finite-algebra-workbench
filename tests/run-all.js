@@ -16,6 +16,7 @@ const tests = [
   'typesetting.js',
   'theories.js',
   'suggestions.js',
+  'affine.js',
   'known-results.js',
   'links.js',
 ];

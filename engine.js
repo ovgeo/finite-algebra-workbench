@@ -5564,8 +5564,32 @@ function engine() {
     vcep(A, { cap }) {
       const title = 'CEP and AP of V(𝔄)',
         cd = RUN.path(A, { id: 'cd', cap });
+      if (affinev(A, cap))
+        return {
+          v: true,
+          v2: true,
+          title,
+          two: ['CEP', 'AP'],
+          lines: [
+            AFF,
+            'A congruence of a subalgebra is given by a submodule, so it extends, and V(𝔄) has the CEP.',
+            'With a common element as zero, the pushout of modules is a strong amalgam, so V(𝔄) has the AP.',
+            AREF,
+          ],
+        };
       if (!cd.v) {
-        const own = guard(() => cepFail(A));
+        const own = guard(() => cepFail(A)),
+          kf = !own && malv(A, cap) ? kissFail(A) : null;
+        if (kf)
+          return {
+            v: false,
+            title,
+            lines: [
+              `With the CEP, [1,1] in 𝔄 would restrict to [1,1] in every subalgebra. It does not for ${setL(A, kf.s)}, so the CEP fails in the square of 𝔄.`,
+              'V(𝔄) is not congruence distributive, so the AP is not decided here.',
+              'C. Bergman, Exercise 7.52.7 (Kiss)',
+            ],
+          };
         return {
           v: own ? false : null,
           title,
@@ -5863,8 +5887,131 @@ function engine() {
         }
     return all ? found : null;
   }
+  // [1,1] = 0 in 𝔄, or null when the computation is too large
+  const abelianv = (A) =>
+    memo(A, 'abel', () => {
+      const c = guard(() => commutator(A, nabla(A), nabla(A), 60000));
+      return c && nbl(c) === A.n;
+    });
+  // V(𝔄) is affine: 𝔄 is abelian and has a Maltsev term. Then every member is polynomially equivalent to a module.
+  const affinev = (A, cap) =>
+    memo(A, 'affine' + cap, () => {
+      if (latRed(A)) return false;
+      const a = abelianv(A);
+      if (!a) return a;
+      return malv(A, cap);
+    });
+  // For affine V(𝔄). Congruences of a member are those of the module, so everything is read off from Con 𝔄.
+  const affineFacts = (A) =>
+    memo(A, 'affineFacts', () => {
+      const n = A.n,
+        L = cons(A).filter((p) => nbl(p) > 1),
+        max = L.filter((p) => isSimple(quot(A, p))),
+        semisimple = nbl(max.reduce(meetP, nabla(A))) === n;
+      const Q = [];
+      for (const p of max) {
+        const D = quot(A, p);
+        if (!Q.some((X) => iso(X, D))) Q.push(D);
+      }
+      const idem = (D) => subs(D).some((s) => s.length === 1),
+        minimal = semisimple && Q.length === 1 && idem(Q[0]);
+      // whether every coefficient of every operation is an integer multiple of the identity
+      const M = matrices(A, nabla(A), nabla(A)),
+        plus = new Array(n * n);
+      for (let i = 0; i < M.size; i++) {
+        const o = i * 4;
+        if (M.data[o] === 0) plus[M.data[o + 1] * n + M.data[o + 2]] = M.data[o + 3];
+      }
+      const neg = range(n).map((x) => range(n).find((y) => plus[x * n + y] === 0)),
+        mult = [Array(n).fill(0)];
+      for (;;) {
+        const next = mult[mult.length - 1].map((y, x) => plus[y * n + x]);
+        if (next.every((y) => y === 0)) break;
+        mult.push(next);
+      }
+      const integral = A.ops.every((o) =>
+        range(o.ar).every((j) => {
+          const c = neg[o.t[0]],
+            f = range(n).map((x) => plus[o.t[x * n ** j] * n + c]);
+          return mult.some((m) => m.every((y, x) => y === f[x]));
+        }),
+      );
+      return { semisimple, simple: Q, idem: Q.map(idem), minimal, integral };
+    });
+  // (C1): α ≤ [β,β] implies [α,β] = α. The commutator is additive, so principal α are enough.
+  const c1v = (A) =>
+    memo(A, 'c1', () => {
+      if (A.n > 16) return null;
+      const end = Date.now() + 8000;
+      return guard(() => {
+        for (const s of subs(A, 300)) {
+          if (s.length < 2) continue;
+          const B = s.length === A.n ? A : subAlg(A, s),
+            P = principals(B).map((x) => x.p);
+          for (const b of cons(B, 300)) {
+            if (Date.now() > end) return null;
+            const bb = commutator(B, b, b, 60000);
+            for (const a of P) if (leqP(a, bb) && !leqP(a, commutator(B, a, b, 60000))) return { ok: false, s };
+          }
+        }
+        return { ok: true };
+      });
+    });
+  // Kiss: if V has the CEP and a Maltsev term, then [1,1] of 𝔄 restricts to [1,1] of every subalgebra
+  const kissFail = (A) =>
+    memo(A, 'kiss', () =>
+      guard(() => {
+        const c = commutator(A, nabla(A), nabla(A), 60000);
+        for (const s of subs(A, 1500)) {
+          if (s.length < 2 || s.length === A.n) continue;
+          const B = subAlg(A, s),
+            d = commutator(B, nabla(B), nabla(B), 60000);
+          for (let i = 0; i < s.length; i++)
+            for (let j = 0; j < i; j++) if (c[s[i]] === c[s[j]] && d[i] !== d[j]) return { s };
+        }
+        return null;
+      }),
+    );
+  // 'group' or 'ring' when all operations are those of a group or of an associative ring
+  const groupOrRing = (A) =>
+    memo(A, 'gor', () => {
+      if (A.n < 2 || A.n > 64) return null;
+      const n = A.n,
+        R = range(n),
+        bin = A.ops.filter((o) => o.ar === 2),
+        rest = A.ops.filter((o) => o.ar !== 2);
+      const grp = bin.filter((o) => /^(abelian )?group$/.test(kindOf(A, o).k));
+      for (const g of grp) {
+        const m = (x, y) => g.t[x * n + y],
+          e = kindOf(A, g).unit,
+          own = (o) => (o.ar === 0 ? o.t[0] === e : o.ar === 1 && R.every((x) => m(x, o.t[x]) === e));
+        if (bin.length === 1 && rest.every(own)) return 'group';
+        if (bin.length !== 2 || !R.every((x) => R.every((y) => m(x, y) === m(y, x)))) continue;
+        const t = bin.find((o) => o !== g).t,
+          p = (x, y) => t[x * n + y],
+          one = R.find((u) => R.every((x) => p(u, x) === x && p(x, u) === x));
+        if (
+          rest.every((o) => own(o) || (o.ar === 0 && o.t[0] === one)) &&
+          R.every((x) =>
+            R.every((y) =>
+              R.every(
+                (z) =>
+                  p(p(x, y), z) === p(x, p(y, z)) &&
+                  p(x, m(y, z)) === m(p(x, y), p(x, z)) &&
+                  p(m(x, y), z) === m(p(x, z), p(y, z)),
+              ),
+            ),
+          )
+        )
+          return 'ring';
+      }
+      return null;
+    });
+  const AFF = 'V(𝔄) is affine: 𝔄 is abelian and has a Maltsev term, so every member is a module up to polynomials.',
+    AREF = 'Proof under “Method”; C. Bergman 7.35';
   const esv = (A, cap) =>
     memo(A, 'es' + cap, () => {
+      if (affinev(A, cap)) return { v: true, why: 'V(𝔄) is affine, so it has strong amalgamation.', aff: true };
       const cd = cdv(A, cap);
       if (!cd.v)
         return {
@@ -9827,6 +9974,50 @@ function engine() {
   };
 
   /* ---------- the variety, one verdict per property ---------- */
+  const distLat = (A, [j, m]) => {
+    const R = range(A.n),
+      J = (x, y) => A.ops[j].t[x * A.n + y],
+      M = (x, y) => A.ops[m].t[x * A.n + y];
+    return R.every((x) => R.every((y) => R.every((z) => M(x, J(y, z)) === J(M(x, y), M(x, z)))));
+  };
+  // whether V(𝔄) has a finite base of equations, as far as known theorems tell
+  function finBased(A, cd, aff, c1) {
+    if (cd.v)
+      return {
+        v: true,
+        why: 'It is finitely generated, congruence distributive and of finite type.',
+        ref: 'BS V 4.18',
+      };
+    if (A.n === 2)
+      return {
+        v: true,
+        why: 'Every two-element algebra of finite type is finitely based (Lyndon).',
+        ref: 'C. Bergman §5.4',
+      };
+    const g = groupOrRing(A);
+    if (g)
+      return {
+        v: true,
+        why:
+          g === 'group'
+            ? 'Every finite group is finitely based (Oates and Powell).'
+            : 'Every finite ring is finitely based (Kruse; L’vov).',
+        ref: 'C. Bergman §5.4',
+      };
+    if (aff) return { v: true, why: 'V(𝔄) is affine, finitely generated and of finite type.', ref: AREF };
+    if (c1 && c1.ok)
+      return {
+        v: true,
+        why: 'V(𝔄) is congruence modular, of finite type, and its subdirectly irreducible members have bounded size (McKenzie).',
+        ref: 'R. McKenzie, Algebra Universalis 24 (1987)',
+      };
+    return {
+      v: null,
+      why: 'None of the known theorems that are tested here applies.',
+      ref: 'BS V 4.18; C. Bergman §5.4',
+    };
+  }
+
   RUN.vprofile = (A, { cap }) => {
     const title = 'Profile of V(𝔄)',
       rows = [];
@@ -9853,6 +10044,9 @@ function engine() {
     );
     add('n-permutable for some n', pm.v, pm.lines[0]);
     add('Arithmetical', px.ok, px.ok ? 'V(𝔄) has a Pixley term.' : px.why || 'Undecided at this limit.', 'BS II 12.5');
+    const aff = !cd.v && cm.v && mal ? affinev(A, cap) : false,
+      af = aff ? affineFacts(A) : null,
+      c1 = !cd.v && cm.v && !aff ? c1v(A) : null;
     const na =
       cd.v === false
         ? 'The method needs congruence distributivity, which fails.'
@@ -9868,13 +10062,21 @@ function engine() {
     }
     add(
       'Finitely many subdirectly irreducibles',
-      S ? true : null,
-      S ? `${S.length} up to isomorphism, with ${S.map((D) => D.n).join(', ')} elements, all in HS(𝔄).` : na,
-      'BS IV 6.10',
+      S || aff ? true : c1 ? c1.ok : null,
+      S
+        ? `${S.length} up to isomorphism, with ${S.map((D) => D.n).join(', ')} elements, all in HS(𝔄).`
+        : aff
+          ? AFF + ' Over a finite ring there are finitely many subdirectly irreducible modules, all finite.'
+          : c1
+            ? c1.ok
+              ? 'V(𝔄) is congruence modular, and in every subalgebra of 𝔄 the commutator satisfies (C1): α ∧ [β,β] ≤ [α,β].'
+              : `The commutator condition (C1), α ∧ [β,β] ≤ [α,β], fails in ${c1.s.length === A.n ? '𝔄' : 'the subalgebra ' + setL(A, c1.s)}, so V(𝔄) has arbitrarily large subdirectly irreducible members.`
+            : na,
+      S ? 'BS IV 6.10' : aff ? AREF : 'Freese and McKenzie, Trans. AMS 264 (1981); C. Bergman 7.53–7.55',
       S ? { algs: S.map((D, i) => ({ ...strip(D), name: `${A.name} SI${lown(i + 1)}` })) } : {},
     );
     const ns = S ? S.find((D) => !isSimple(D)) : hsBad;
-    const ss = ns ? false : S ? true : null;
+    const ss = ns ? false : S ? true : aff ? af.semisimple : null;
     add(
       'Semisimple',
       ss,
@@ -9882,13 +10084,19 @@ function engine() {
         ? `${an(ns.n, 1)}-element subdirectly irreducible member is not simple.`
         : S
           ? 'Every subdirectly irreducible member is simple.'
-          : na,
-      'BS IV 12.2',
+          : aff
+            ? af.semisimple
+              ? 'V(𝔄) is affine and the maximal congruences of 𝔄 meet in 0, so its ring is semisimple.'
+              : 'V(𝔄) is affine and the maximal congruences of 𝔄 do not meet in 0, so its ring is not semisimple.'
+            : na,
+      aff && !ns ? AREF : 'BS IV 12.2',
     );
     const L = cons(A),
       un = L.find((p) => !uniformP(p));
+    const mixed = cd.v || !mal ? null : guard(() => siv(A).find((D) => !isSimple(D) && abelianv(D) === false));
     let dr = null,
-      dw = na;
+      dw = na,
+      dref = 'BS IV 13.4, 13.7, 13.8';
     if (mal === false) {
       dr = false;
       dw = 'Directly representable varieties are congruence permutable, and V(𝔄) is not.';
@@ -9898,8 +10106,26 @@ function engine() {
     } else if (S && px.ok !== null) {
       dr = !!(ss && px.ok);
       dw = dr ? 'V(𝔄) is semisimple and arithmetical.' : ss ? 'V(𝔄) is not arithmetical.' : 'V(𝔄) is not semisimple.';
+    } else if (aff && (af.semisimple || af.integral)) {
+      dr = true;
+      dw = af.semisimple
+        ? 'V(𝔄) is affine and semisimple, so its finite directly indecomposable members are simple, and there are finitely many.'
+        : 'V(𝔄) is affine and its ring is ℤₘ for some m, so its finite directly indecomposable members are cyclic modules, and there are finitely many.';
+      dref = AREF;
+    } else if (aff) {
+      dw =
+        'V(𝔄) is affine, so this depends on whether its ring has finitely many finite indecomposable modules. That is not tested here.';
+      dref = 'C. Bergman 7.58';
+    } else if (mixed) {
+      dr = false;
+      dw = `${an(mixed.n, 1)}-element subdirectly irreducible member is neither simple nor abelian.`;
+      dref = 'C. Bergman 7.56 (McKenzie)';
+    } else if (c1 && !c1.ok) {
+      dr = false;
+      dw = 'V(𝔄) has infinitely many subdirectly irreducible members.';
+      dref = 'C. Bergman 7.12';
     }
-    add('Directly representable', dr, dw, 'BS IV 13.4, 13.7, 13.8');
+    add('Directly representable', dr, dw, dref);
     let dv = null,
       vw = na;
     if (ss === false || px.ok === false) {
@@ -9914,8 +10140,14 @@ function engine() {
     }
     add('Discriminator variety', dv, vw, 'BS IV§9–10; UAL 2.7.2');
     let cep = null,
-      cw = na;
-    if (V) {
+      cw = na,
+      cref = 'BS IV§11, Exercise 8 (Day)';
+    if (aff) {
+      cep = true;
+      cw =
+        'V(𝔄) is affine: a congruence of a subalgebra is given by a submodule, which is also a submodule for the larger algebra.';
+      cref = AREF;
+    } else if (V) {
       cep = V.cep;
       cw = cep
         ? 'Every subdirectly irreducible member has the CEP.'
@@ -9925,9 +10157,16 @@ function engine() {
       if (c) {
         cep = false;
         cw = `𝔄 itself fails it on the subalgebra ${setL(A, c.s)}.`;
+      } else {
+        const k = mal ? kissFail(A) : null;
+        if (k) {
+          cep = false;
+          cw = `With the CEP, [1,1] in 𝔄 would restrict to [1,1] in every subalgebra. It does not for ${setL(A, k.s)}, so the CEP fails in the square of 𝔄.`;
+          cref = 'C. Bergman, Exercise 7.52.7 (Kiss)';
+        }
       }
     }
-    add('Congruence extension property', cep, cw, 'BS IV§11, Exercise 8 (Day)');
+    add('Congruence extension property', cep, cw, cref);
     const skw = cd.v
       ? null
       : guard(() => subs(A, 300), []).find(
@@ -9943,15 +10182,19 @@ function engine() {
           : 'Not decided: no such congruence was found on squares of small subalgebras.',
       'BS IV 11.5 (skew-free products)',
     );
+    const lat = latRed(A),
+      nodpc = !!lat && A.ops.length === 2 && !distLat(A, lat);
     add(
       'Definable principal congruences',
-      cep || dr ? true : null,
+      cep || dr ? true : nodpc ? false : null,
       cep
         ? 'V(𝔄) is finitely generated and has the CEP.'
         : dr
           ? 'V(𝔄) is directly representable.'
-          : 'Neither sufficient condition holds: the CEP, or direct representability.',
-      'BS V§3, Exercise 8; V 3.5',
+          : nodpc
+            ? '𝔄 is a lattice that is not distributive, and no nondistributive variety of lattices has them.'
+            : 'Neither sufficient condition holds: the CEP, or direct representability.',
+      nodpc && !cep && !dr ? 'McKenzie (1970); C. Bergman §5.5' : 'BS V§3, Exercise 8; V 3.5',
     );
     add(
       'Equationally definable principal congruences',
@@ -9967,7 +10210,10 @@ function engine() {
     );
     let ap = null,
       aw = na;
-    if (V) {
+    if (aff) {
+      ap = true;
+      aw = 'V(𝔄) is affine: with a common element as zero, the pushout of modules is an amalgam, even a strong one.';
+    } else if (V) {
       ap = V.ap;
       aw = ap
         ? `Its subdirectly irreducible members are closed under subalgebras, and all ${N0(V.tested)} V-formations pass the one-sided test.`
@@ -9977,13 +10223,13 @@ function engine() {
             ? `A V-formation from ${V.bad.A.n} elements to ${V.bad.B.n} and ${V.bad.C.n} has no amalgam in V(𝔄).`
             : `No failing V-formation among ${N0(V.tested)}, but the subdirectly irreducible members are not closed under subalgebras.`;
     }
-    add('Amalgamation property', ap, aw, 'arXiv:2205.05148, Corollary 3.4');
+    add('Amalgamation property', ap, aw, aff ? AREF : 'arXiv:2205.05148, Corollary 3.4');
     const es = esv(A, cap);
     add(
       'Surjective epimorphisms',
       es.v,
       es.why,
-      'arXiv:1607.03139, Corollary 11 and Theorem 14; UAL 4.3.7',
+      es.aff ? AREF : 'arXiv:1607.03139, Corollary 11 and Theorem 14; UAL 4.3.7',
       es.r ? { algs: [{ ...strip(es.r.C), name: 'ES counterexample' }] } : {},
     );
     const sap = ap === false || es.v === false ? false : ap && es.v ? true : null;
@@ -10010,8 +10256,20 @@ function engine() {
       'arXiv:2512.00924, Theorem 29',
     );
     let mn = null,
-      mw = na;
-    if (S) {
+      mw = na,
+      mref = 'BS II§14';
+    if (aff) {
+      const D = af.simple[0];
+      mn = af.minimal;
+      mw = mn
+        ? `V(𝔄) is affine, and 𝔄 is a subdirect power of a simple algebra with ${D.n} elements that has a one-element subalgebra.`
+        : !af.semisimple
+          ? 'V(𝔄) is affine, and 𝔄 is not a subdirect product of simple algebras, so a simple quotient of 𝔄 generates a smaller variety.'
+          : af.simple.length > 1
+            ? 'V(𝔄) is affine, and 𝔄 has simple quotients that are not isomorphic, which generate different subvarieties.'
+            : 'V(𝔄) is affine, and the simple quotient of 𝔄 has no one-element subalgebra, so there is a smaller nontrivial variety with one.';
+      mref = 'C. Bergman 7.67';
+    } else if (S) {
       mn = S.length === 1;
       mw = mn
         ? 'Up to isomorphism it has one subdirectly irreducible member.'
@@ -10021,19 +10279,15 @@ function engine() {
       if (D && RUN.inV(D, { B: { ...strip(A), name: '𝔄' }, cap: Math.min(cap, 5000) }).v === false) {
         mn = false;
         mw = `${an(D.n, 1)}-element member of HS(𝔄) generates a smaller nontrivial variety.`;
+      } else if (cd.v === false && mal && abelianv(A) === false) {
+        mn = false;
+        mw = 'A minimal, locally finite variety with a Maltsev term is arithmetical or abelian, and V(𝔄) is neither.';
+        mref = 'C. Bergman 7.68';
       }
     }
-    add('Minimal (equationally complete)', mn, mw, 'BS II§14');
-    add(
-      'Finitely based',
-      cd.v || A.n === 2 ? true : null,
-      cd.v
-        ? 'It is finitely generated, congruence distributive and of finite type.'
-        : A.n === 2
-          ? 'Every two-element algebra of finite type is finitely based (Lyndon).'
-          : 'Baker’s theorem does not apply.',
-      'BS V 4.18',
-    );
+    add('Minimal (equationally complete)', mn, mw, mref);
+    const fb = finBased(A, cd, aff, c1);
+    add('Finitely based', fb.v, fb.why, fb.ref);
     return { v: undefined, title, lines: [], rows };
   };
   function skew(A) {
@@ -10783,10 +11037,11 @@ function engine() {
     primal: (A, c) => RUN.primal(A, { cap: c }).v,
     ss: (A, c) => {
       const b = siv(A).some((D) => !isSimple(D));
-      return b ? false : cdv(A, c).v ? true : null;
+      return b ? false : cdv(A, c).v ? true : affinev(A, c) ? affineFacts(A).semisimple : null;
     },
-    vcep: (A, c) => (cdv(A, c).v ? apv(A).cep : cepFail(A) ? false : null),
-    ap: (A, c) => (cdv(A, c).v ? apv(A).ap : null),
+    vcep: (A, c) =>
+      affinev(A, c) ? true : cdv(A, c).v ? apv(A).cep : cepFail(A) || (malv(A, c) && kissFail(A)) ? false : null,
+    ap: (A, c) => (affinev(A, c) ? true : cdv(A, c).v ? apv(A).ap : null),
     es: (A, c) => esv(A, c).v,
     sap: (A, c) => {
       const a = SCOND.ap(A, c),

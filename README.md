@@ -26,7 +26,7 @@ Formulas can be typed in LaTeX, in plain keyboard notation, or with the symbols 
 - Every proof from axioms is checked by a separate program before it is shown. Every counterexample is tested against all axioms.
 - The page lists 35 published results, from sizes of free algebras to amalgamation and interpolation, each with its source. One button makes it work them all out again and compare.
 - Results were compared with [UACalc](http://www.uacalc.org/) on 61 algebras. There was no disagreement where both gave an answer.
-- Three criteria are not quoted from the literature: the test for a deduction term, the number of generators used for structural completeness, and the test for the conditional substitution property. Their proofs are at the end of the page, under "How the verdicts are reached".
+- Some criteria are not quoted from the literature: the test for a deduction term, the number of generators used for structural completeness, the test for the conditional substitution property, and several verdicts for affine varieties, such as those of abelian groups and modules. Their proofs are at the end of the page, under "How the verdicts are reached".
 
 The program has not been peer reviewed. Before you rely on a result in a paper, check it by hand or with another program. If you find a mistake, please report it under "Issues" with the link to the result.
 
@@ -57,7 +57,7 @@ GitHub shows a citation under "Cite this repository". Please name the version yo
 
 ## Sources
 
-The list of computations follows R. Freese, E. Kiss and M. Valeriote, *Universal Algebra Calculator*. The main references are H. Andréka, Z. Gyenis, I. Németi and I. Sain, *Universal Algebraic Logic* (2022), and S. Burris and H. P. Sankappanavar, *A Course in Universal Algebra* (Millennium edition). The others are listed on the page next to the method that uses them.
+The list of computations follows R. Freese, E. Kiss and M. Valeriote, *Universal Algebra Calculator*. The main references are H. Andréka, Z. Gyenis, I. Németi and I. Sain, *Universal Algebraic Logic* (2022), and S. Burris and H. P. Sankappanavar, *A Course in Universal Algebra* (Millennium edition). Results on Maltsev varieties follow C. Bergman, *Universal Algebra: Fundamentals and Selected Topics* (2012). The others are listed on the page next to the method that uses them.
 
 ## Author and licence
 
