@@ -1,5 +1,6 @@
 # Runs every test on each pull request and on each change to main.
-# It only reports: the site is published whether or not the tests pass.
+# The site is published from main, and only after all tests have passed.
+# This needs "GitHub Actions" as the source under Settings > Pages.
 name: Tests
 
 on:
@@ -10,6 +11,11 @@ on:
 
 permissions:
   contents: read
+
+# a newer change replaces the run for an older one, so the older version is never published last
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   tests:
@@ -23,3 +29,39 @@ jobs:
         with:
           node-version: 24
       - run: node tests/run-all.js
+
+  page:
+    name: page in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --no-save --ignore-scripts playwright-core@1.63.0
+      - run: node tests/page.js
+
+  publish:
+    needs: [tests, page]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v5
