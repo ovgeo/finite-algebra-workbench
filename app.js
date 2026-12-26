@@ -630,15 +630,24 @@
   let dia = newDia(),
     keepDia = false;
   const inf = (s) => !/[A-Za-z0-9_₀-₉]/.test(s);
+  // names for the moving element and the fixed ones: never the name of an element or an operation of the algebra
+  const mapVars = (B) => {
+    const used = new Set([...E.range(B.n).map((x) => dl(B, x)), ...B.ops.map((o) => o.name)]),
+      free = (s) => [...s].filter((v) => !used.has(v)),
+      x = free('xyzuvwts')[0] || 'x₁',
+      c = free('cdpqrsuvw').filter((v) => v !== x);
+    return [x, c[0] || 'c₁', c[1] || 'c₂'];
+  };
   function maps(B) {
-    const r = [];
+    const r = [],
+      V = mapVars(B);
     B.ops.forEach((o, i) => {
       const N = o.name,
         n = B.n;
       if (o.ar === 1) r.push({ id: 'u' + i, i, s: 'u', w: (x) => (inf(N) ? N + x : `${N}(${x})`) });
       if (o.ar === 2) {
         const w = (x, y) => (inf(N) ? `${x} ${N} ${y}` : `${N}(${x}, ${y})`);
-        r.push({ id: 'r' + i, i, s: 'r', w: (x, a = 'a') => w(x, a) });
+        r.push({ id: 'r' + i, i, s: 'r', w: (x, a = V[1]) => w(x, a) });
         let c = true;
         for (let x = 0; x < n && c; x++)
           for (let y = 0; y < x; y++)
@@ -646,9 +655,9 @@
               c = false;
               break;
             }
-        if (!c) r.push({ id: 'l' + i, i, s: 'l', w: (x, a = 'a') => w(a, x) });
+        if (!c) r.push({ id: 'l' + i, i, s: 'l', w: (x, a = V[1]) => w(a, x) });
       }
-      if (o.ar === 3) r.push({ id: 't' + i, i, s: 't', w: (x, a = 'a', b = 'b') => `${N}(${x}, ${a}, ${b})` });
+      if (o.ar === 3) r.push({ id: 't' + i, i, s: 't', w: (x, a = V[1], b = V[2]) => `${N}(${x}, ${a}, ${b})` });
     });
     return r;
   }
@@ -886,14 +895,15 @@
     const G = diaSvg(box.clientWidth || 340),
       m = curMap(),
       O = dia.O,
+      vars = mapVars(B),
       L = (x) => esc(dl(B, x)),
       v = dia.view;
     let h = '<div class="set dset">';
     if (O.length)
       h += `<label for="d-ord">Order<select id="d-ord">${O.map((o, i) => `<option value="${i}" ${i === dia.ord ? 'selected' : ''}>${o.how === 'natural' ? 'natural, of ' : 'from '}${esc(o.names.join(', '))}</option>`).join('')}<option value="-1" ${dia.ord < 0 ? 'selected' : ''}>none: a circle</option></select></label>`;
-    h += `<label for="d-map">Map<select id="d-map"><option value="">none</option>${dia.maps.map((k) => `<option value="${k.id}" ${k.id === dia.map ? 'selected' : ''}>x ↦ ${esc(k.w('x'))}</option>`).join('')}</select></label>`;
+    h += `<label for="d-map">Map<select id="d-map"><option value="">none</option>${dia.maps.map((k) => `<option value="${k.id}" ${k.id === dia.map ? 'selected' : ''}>${vars[0]} ↦ ${esc(k.w(vars[0]))}</option>`).join('')}</select></label>`;
     for (const k of m && m.s !== 'u' ? (m.s === 't' ? ['a', 'b'] : ['a']) : [])
-      h += `<label for="d-${k}">${k}<select id="d-${k}">${E.range(n)
+      h += `<label for="d-${k}">Fixed element ${vars[k === 'a' ? 1 : 2]}<select id="d-${k}">${E.range(n)
         .map((x) => `<option value="${x}" ${x === dia[k] ? 'selected' : ''}>${L(x)}</option>`)
         .join('')}</select></label>`;
     if (m) h += `<button data-b="all" aria-pressed="${dia.all}">All arrows</button>`;
@@ -905,7 +915,7 @@
     if (o && HOW[o.how])
       h += `<p class="sm" style="margin:8px 0 0">Here ${esc(HOW[o.how].replaceAll('∘', o.names[0]))}.</p>`;
     if (m && n <= 40)
-      h += `<p style="margin:12px 0 6px;font-weight:500">${esc(m.w(dl(B, dia.sel), dl(B, dia.a), dl(B, dia.b)))} =</p><div class="vals" id="d-vals">${E.range(
+      h += `<p style="margin:12px 0 6px;font-weight:500">Value of ${esc(m.w(dl(B, dia.sel), dl(B, dia.a), dl(B, dia.b)))}</p><div class="vals" id="d-vals">${E.range(
         n,
       )
         .map((y) => `<button data-w="${y}" aria-pressed="${val(m, dia.sel) === y}">${L(y)}</button>`)
@@ -935,7 +945,7 @@
         (i) => con.lat.names[i],
         () => false,
       );
-    h += `<p class="sm" style="margin-top:10px">${!v ? `Tap an element to select it${m && n <= 40 ? ', then tap a value to change the operation' : ''}. Tap a subalgebra or a congruence to see it here.` : v.t === 's' ? 'Yellow marks the elements of the subalgebra.' : 'Thick lines join congruent elements. Yellow marks the class of the selected element.'}</p>`;
+    h += `<p class="sm" style="margin-top:10px">${m ? `The line ↦ in a box shows the element that the map sends it to. ` : ''}${!v ? `Tap an element to select it${m && n <= 40 ? ', then tap a value to change the operation' : ''}. Tap a subalgebra or a congruence to see it here.` : v.t === 's' ? 'Yellow marks the elements of the subalgebra.' : 'Thick lines join congruent elements. Yellow marks the class of the selected element.'}</p>`;
     const old = box.querySelector('.dia'),
       sl = old ? old.scrollLeft : null;
     box.innerHTML = h;
@@ -1129,7 +1139,7 @@
       'cep ap amalgamation property v-formation',
     ],
     supap: [
-      'Amalgams in which b ≤ c, with b and c from different sides, always passes through the common part.',
+      'Whether V(𝔄) has amalgams where x ≤ y, for x and y from different sides, always gives a z in the common part with x ≤ z ≤ y.',
       'supap strong amalgamation order interpolation',
     ],
     types: [
@@ -1206,7 +1216,10 @@
       'Whether an operation table is a Latin square, with its transversals and an orthogonal mate.',
       'quasigroup orthogonal',
     ],
-    tmon: ['The monoid generated by all maps x ↦ f(a, …, x, …, b).', 'syntactic monoid multiplication semigroup'],
+    tmon: [
+      'The monoid generated by all maps x ↦ f(c₁, …, x, …, cₘ), where the cᵢ are fixed elements.',
+      'syntactic monoid multiplication semigroup',
+    ],
     axioms: [
       'Tests the axioms of CAₙ or of relation algebras one by one, and representability in dimension 2.',
       'ca2 ca3 representable rca tarski',
@@ -1626,7 +1639,8 @@
   };
   const drawSet = () => {
     const B = lib[second];
-    $('g-set-s').textContent = `Settings: k = ${K()}, limit ${cap().toLocaleString('en')}, 𝔅 = ${B ? B.name : 'none'}`;
+    $('g-set-s').textContent =
+      `Settings: number k = ${K()}, search limit ${cap().toLocaleString('en')}, second algebra 𝔅 = ${B ? B.name : 'none'}`;
   };
   $('g-set').onchange = () => {
     drawSet();
@@ -3886,7 +3900,7 @@
         L = dia.ord >= 0 ? dia.O[dia.ord].L : null,
         c = (v, z) => ((v - z) / 46).toFixed(2),
         t = (x) => texM(lb(B, x));
-      return `% \\usepackage{tikz}\n% Diagram of ${B.name}${m ? ', with the map x -> ' + m.w('x', lb(B, dia.a), lb(B, dia.b)) : ''}\n\\begin{tikzpicture}[every node/.style={draw,fill=white,inner sep=3pt,font=\\small}]\n${E.range(
+      return `% \\usepackage{tikz}\n% Diagram of ${B.name}${m ? ', with the map ' + mapVars(B)[0] + ' -> ' + m.w(mapVars(B)[0], lb(B, dia.a), lb(B, dia.b)) : ''}\n\\begin{tikzpicture}[every node/.style={draw,fill=white,inner sep=3pt,font=\\small}]\n${E.range(
         B.n,
       )
         .map((x) => `\\node (e${x}) at (${c(G.P[x][0], G.W / 2)},${c(G.H / 2, G.P[x][1])}) {$${t(x)}$};`)
