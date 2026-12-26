@@ -9380,7 +9380,7 @@ function engine() {
             id = R.every((x) => f[f[x]] === f[x]),
             mon = all2((x, y) => !L.le(x, y) || L.le(f[x], f[y]));
           const w = [];
-          if (add && nrm) w.push('normal and additive: a ◇');
+          if (add && nrm) w.push('normal and additive');
           else if (add) w.push('additive');
           else if (mon) w.push('monotone');
           if (ext && id && mon) w.push('a closure operator');
@@ -9388,12 +9388,12 @@ function engine() {
           if (B && add && nrm) {
             const s4 = ext && id,
               b = R.every((x) => L.le(x, B.N(f[B.N(f[x])])));
-            if (s4) w.push(b ? 'S5' : 'S4');
-            else if (id) w.push('K4');
-            if (!s4 && b) w.push('KB');
-            if (R.every((x) => f[x] === f[B.M(x, B.N(f[x]))])) w.push('GL');
+            if (s4) w.push(b ? 'the S5 axioms hold' : 'the S4 axioms hold');
+            else if (id) w.push('the K4 axioms hold');
+            if (!s4 && b) w.push('the KB axioms hold');
+            if (R.every((x) => f[x] === f[B.M(x, B.N(f[x]))])) w.push('the GL axioms hold');
           }
-          if (w.length) names.push(`${o.name}: ${w.join(', ')}`);
+          if (w.length) names.push(`${o.name}: ${w.join('; ')}`);
         }
       }
       for (const o of bin) {

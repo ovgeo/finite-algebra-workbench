@@ -883,6 +883,44 @@
     natural: 'the natural order of ∘',
     sum: 'x ≤ y when y = x ∘ z for some z',
   };
+  // what is known about the operation behind the chosen map: its kind and, on a Boolean algebra, its atom structure
+  const about = (B, i) => {
+    const o = B.ops[i],
+      out = [];
+    if (B.n > 32) return out;
+    dia.kinds ??= (() => {
+      const r = E.run('laws', B, {});
+      return [...r.lines, ...(r.terms || [])];
+    })();
+    const Z = E.bool(B);
+    if (Z && o.ar === 1 && o.t.every((y, x) => y === Z.N(x))) return [`${o.name}: Boolean complement.`];
+    for (const l of dia.kinds) {
+      if (Z && l.endsWith('MV-algebra')) continue;
+      const c = l.indexOf(': ');
+      if (c > 0 && l.slice(0, c).split(', ').includes(o.name)) out.push(l + '.');
+    }
+    if (Z && o.ar === 1) {
+      const R = E.range(B.n),
+        J = E.op(B, '∨')?.t,
+        le = (x, y) => Z.M(x, y) === x,
+        at = R.filter((x) => x !== Z.lo && R.every((y) => !le(y, x) || y === x || y === Z.lo));
+      if (J && o.t[Z.lo] === Z.lo && R.every((x) => R.every((y) => o.t[J[x * B.n + y]] === J[o.t[x] * B.n + o.t[y]]))) {
+        const f = maps(B).find((m) => m.i === i),
+          v = mapVars(B)[0];
+        out.push(
+          `${f.w(v)} is the join of all atoms that see some atom below ${v}. In modal logic the atoms are the worlds. Here ${at
+            .map((p) => {
+              const s = at.filter((q) => le(p, o.t[q])).map((q) => dl(B, q));
+              return `${dl(B, p)} sees ${s.length ? s.join(', ') : 'nothing'}`;
+            })
+            .join('; ')}.`,
+        );
+      }
+    }
+    if (o.ar === 1 && o.t.every((y, x) => y === x)) out.push('It sends every element to itself.');
+    if (!out.length) out.push('It is none of the standard kinds that this page recognises.');
+    return out;
+  };
   function drawDia() {
     const B = A(),
       n = B.n,
@@ -920,6 +958,10 @@
       )
         .map((y) => `<button data-w="${y}" aria-pressed="${val(m, dia.sel) === y}">${L(y)}</button>`)
         .join('')}</div>`;
+    if (m) {
+      const l = about(B, m.i);
+      h += `<h3>The operation ${esc(B.ops[m.i].name)}</h3>${l.map((x) => `<p class="sm" style="margin:0 0 6px">${esc(x)}</p>`).join('')}<p class="sm" style="margin:0">All its values are in the Tables tab.</p>`;
+    }
     const chips = (t, D, N, names, skip) => {
       if (!D) return '<p class="sm">Computing…</p>';
       if (D.err) return `<p class="sm">${esc(D.err)}</p>`;
