@@ -6008,7 +6008,7 @@ function engine() {
       return null;
     });
   const AFF = 'V(𝔄) is affine: 𝔄 is abelian and has a Maltsev term, so every member is a module up to polynomials.',
-    AREF = 'Proof under “Method”; C. Bergman 7.35';
+    AREF = 'Proof under “How the verdicts are reached”; C. Bergman 7.35';
   const esv = (A, cap) =>
     memo(A, 'es' + cap, () => {
       if (affinev(A, cap)) return { v: true, why: 'V(𝔄) is affine, so it has strong amalgamation.', aff: true };
@@ -10711,7 +10711,193 @@ function engine() {
     return { c };
   }
 
-  RUN.logic = (A, { D: des, conn, cap, k = 1, s = 1 }) => {
+  // The local deduction theorem, for an algebraizable logic. Γ, φ and ψ give a set S of pairs (value of φ, value of ψ), one for each model
+  // of Γ, and a set of terms works for them when it is designated on S and rules out every pair with a in D and b outside D.
+  // All that matters about S is whether 𝔄 to the power S has a homomorphism to 𝔄 that designates φ but not ψ (then φ does not
+  // entail ψ), and whether the terms designated on S rule out all bad pairs. The proof is on the page under “How the verdicts are reached”.
+  function localDed(A, D, cap, single) {
+    const n = A.n,
+      n2 = n * n,
+      V = valuations(n, 2);
+    let C,
+      cut = false;
+    try {
+      C = closure(
+        V.map(() => A),
+        [0, 1].map((j) => V.map((v) => v[j])),
+        { cap: Math.min(cap, 5000), work: 3e8 },
+      );
+    } catch (e) {
+      if (!(e instanceof Cap)) throw e;
+      C = e.C;
+      cut = true;
+    }
+    const M = new Map();
+    for (let i = 0; i < C.size; i++) {
+      const m = C.at(i).map((v) => (D[v] ? 1 : 0)),
+        k = m.join('');
+      if (!M.has(k)) M.set(k, { i, m });
+    }
+    const T = [...M.values()],
+      bad = range(n2).filter((c) => D[(c / n) | 0] && !D[c % n]),
+      H = homs(A, A),
+      img = (h, c) => h[(c / n) | 0] * n + h[c % n],
+      isBad = new Set(bad),
+      N0 = range(n2).filter((c) => !H.some((h) => isBad.has(img(h, c)))),
+      N = N0.filter((c) => !N0.some((d) => d < c && H.some((h) => img(h, d) === c) && H.some((h) => img(h, c) === d))),
+      under = new Map(N.map((c) => [c, new Set(H.map((h) => img(h, c)))]));
+    // the terms for S, or a bad pair that none of them rules out
+    const termsFor = (S) => {
+      const U = T.filter((t) => S.every((c) => t.m[c])),
+        use = [];
+      for (const b of bad) {
+        if (use.some((t) => !t.m[b])) continue;
+        const t = U.find((t) => !t.m[b]);
+        if (!t) return { left: b };
+        use.push(t);
+      }
+      return { use };
+    };
+    const all = termsFor(N0);
+    if (all.use) return { ok: true, one: true };
+    if (single) return { ok: cut ? null : false };
+    const fam = [];
+    let steps = 0,
+      open = false;
+    // 𝔄 to the power S: does some homomorphism designate the first element but not the second?
+    const refuted = (S) => {
+      if (n ** S.length > 1200 || ++steps > 400) return null;
+      const P = S.length === 1 ? A : product(S.map(() => A)),
+        p = S.reduce((x, c) => x * n + ((c / n) | 0), 0),
+        q = S.reduce((x, c) => x * n + (c % n), 0);
+      return guard(() => homs(P, A, { first: true, accept: (h) => D[h[p]] && !D[h[q]], cap: 3e5 }).length > 0);
+    };
+    const go = (S, from) => {
+      let grew = false;
+      if (S.length) {
+        const r = refuted(S);
+        if (r === null) {
+          open = true;
+          return true;
+        }
+        if (r) return false;
+        const t = termsFor(S);
+        if (!t.use) {
+          if (cut) open = true;
+          else return { S, left: t.left };
+        }
+      }
+      for (let i = from; i < N.length; i++) {
+        if (S.some((c) => under.get(c).has(N[i]) || under.get(N[i]).has(c))) continue;
+        const r = go([...S, N[i]], i + 1);
+        if (r && r.S) return r;
+        if (r) grew = true;
+      }
+      if (!grew && S.length) fam.push(S);
+      return true;
+    };
+    const r = go([], 0);
+    if (r.S) return { ok: false, S: r.S, left: r.left };
+    if (open) return { ok: null };
+    const sets = [],
+      top = fam.filter((S) => !fam.some((X) => X !== S && X.length > S.length && S.every((c) => X.includes(c))));
+    for (const S of top) {
+      const t = termsFor(S).use.map((x) => term(C, A.ops, x.i, ['x', 'y'], 400));
+      if (!sets.some((x) => x.join('|') === t.join('|'))) sets.push(t);
+    }
+    return { ok: true, sets };
+  }
+  // How many variables are enough: each valuation can be replaced by one that generates its subalgebra with as few elements as possible.
+  function mostGenerators(A, Ss) {
+    let k = 1;
+    for (const s of Ss) {
+      let r = 1;
+      const pick = (g, i) => {
+        if (g.length === r) return sg(A, g).length === s.length;
+        for (let j = i; j < s.length; j++) if (pick([...g, s[j]], j + 1)) return true;
+        return false;
+      };
+      while (r < s.length && !pick([], 0)) r++;
+      k = Math.max(k, r);
+    }
+    return k;
+  }
+  // Post and Halldén completeness are read off from all formulas in that many variables.
+  function postHallden(A, D, Ss, alg, cap) {
+    const n = A.n,
+      k = mostGenerators(A, Ss),
+      use = n ** k <= 4096 ? k : 1,
+      join = A.ops.find((o) => o.ar === 2 && o.name === '∨'),
+      out = [...D.keys()].filter((x) => !D[x]),
+      subsOut = Ss.filter((s) => s.length < n && s.some((x) => !D[x])),
+      prime = join && out.every((a) => out.every((b) => !D[join.t[a * n + b]]));
+    const V = valuations(n, use);
+    let C = null,
+      whole = use === k;
+    const formulas = () => {
+      if (C) return C;
+      try {
+        C = closure(
+          V.map(() => A),
+          range(use).map((j) => V.map((v) => v[j])),
+          { cap: Math.min(cap, 3000), work: 3e8 },
+        );
+      } catch (e) {
+        if (!(e instanceof Cap)) throw e;
+        C = e.C;
+        whole = false;
+      }
+      return C;
+    };
+    const names = (l) => (use === 1 ? [l] : range(use).map((i) => l + sub(i + 1)));
+    let post = { v: true, none: !subsOut.length },
+      hall = join ? { v: true, prime } : { v: 'na' };
+    if (subsOut.length) {
+      const F = formulas(),
+        within = subsOut.map((s) => range(V.length).filter((c) => V[c].every((x) => s.includes(x))));
+      post.v = whole ? true : null;
+      search: for (let i = 0; i < F.size; i++) {
+        const v = F.at(i);
+        if (v.every((x) => D[x])) continue;
+        for (let j = 0; j < within.length; j++)
+          if (within[j].every((c) => D[v[c]])) {
+            post = { v: false, s: subsOut[j], t: term(F, A.ops, i, names('p'), 600) };
+            break search;
+          }
+      }
+      if (post.v === null && alg) {
+        const r = subsOut.map((s) => guard(() => RUN.inV(subAlg(A, s), { B: A, cap: Math.min(cap, 2000) }).v));
+        const i = r.indexOf(false);
+        if (i >= 0) post = { v: false, s: subsOut[i] };
+        else if (r.every((x) => x === true)) post = { v: true };
+      }
+    }
+    if (join && !prime) {
+      const F = formulas(),
+        S = new Map();
+      for (let i = 0; i < F.size; i++) {
+        const v = F.at(i);
+        if (v.every((x) => D[x])) continue;
+        const r = [...new Set(v)].sort((a, b) => a - b),
+          key = r.join();
+        if (!S.has(key)) S.set(key, { i, r });
+      }
+      hall.v = whole ? true : null;
+      const l = [...S.values()];
+      search: for (const a of l)
+        for (const b of l)
+          if (a.r.every((x) => b.r.every((y) => D[join.t[x * n + y]]))) {
+            hall = {
+              v: false,
+              t: [`φ = ${term(F, A.ops, a.i, names('p'), 600)}`, `ψ = ${term(F, A.ops, b.i, names('q'), 600)}`],
+            };
+            break search;
+          }
+    }
+    return { post, hall, k };
+  }
+
+  RUN.logic = (A, { D: des, conn, own, cap, k = 1, s = 1 }) => {
     const n = A.n,
       D = range(n).map((i) => des.includes(i)),
       rows = [],
@@ -10762,11 +10948,16 @@ function engine() {
         ? 'The theorem needs an algebraizable logic.'
         : 'The theorem needs the filter property, which is undecided at this limit.';
     const T = (k, v, w, ref, x) => (alg ? add(k, v, w, ref, x) : add(k, alg === false ? 'na' : null, na, ref));
-    T('Compact', true, 'SP(𝔄) is a quasivariety because 𝔄 is finite.', 'UAL 4.1.6–4.1.7');
+    add(
+      'Compact',
+      true,
+      'This holds for every finite 𝔄. The valuations form a compact space, a product of finite ones, and the truth of a formula depends on finitely many variables only. So if every finite part of Γ has a model in which φ is not true, then so has Γ.',
+      'UAL 4.1.1',
+    );
     add(
       'Decidable',
       true,
-      'A formula is valid when it takes only designated values, and there are finitely many valuations of its variables.',
+      'This holds for every finite 𝔄. A formula is valid when it takes only designated values, and there are finitely many valuations of its variables.',
       'UAL 4.5.2',
     );
     const cd = cdv(A, cap),
@@ -10832,6 +11023,56 @@ function engine() {
         );
       }
     } else T('Deduction theorem', null, '', 'UAL 4.2.16');
+    // the term typed in by the reader
+    let mine = null;
+    if (own) {
+      const p = parseTerm(A, own);
+      if (p.rest) throw new Error(`Cannot read “${p.rest.slice(0, 8)}”.`);
+      mine = range(n * n).map((c) => evalT(A, p.t, { x: (c / n) | 0, y: c % n }));
+      lead.push(`Your own connective is defined by x ⇝ y = ${own.trim()}.`);
+      const c = clash ? -1 : alg ? mine.findIndex((v, i) => E[i] !== null && D[v] !== E[i]) : -1,
+        a = lab(A, (c / n) | 0),
+        b = lab(A, c % n);
+      T(
+        'Your own connective ⇝ is a deduction term',
+        !clash && c < 0,
+        clash
+          ? 'No term is one, because the logic has no deduction theorem.'
+          : c < 0
+            ? 'Σ ∪ {φ} ⊨ ψ if and only if Σ ⊨ φ ⇝ ψ.'
+            : D[mine[c]]
+              ? `${a} ⇝ ${b} is designated. But if φ has the value ${a} and ψ the value ${b} in some model, then φ does not entail ψ, given the formulas that are true in that model.`
+              : `${a} ⇝ ${b} is not designated. But if φ has the value ${a} and ψ the value ${b} in some model, then φ entails ψ, given the formulas that are true in that model.`,
+        'UAL 4.2.16',
+      );
+    }
+    // local deduction theorem
+    const REF = 'Blok and Pigozzi, 1991; proof of the test under “How the verdicts are reached”';
+    if (!alg) T('Local deduction theorem', null, '', REF);
+    else if (dt && dt.ok)
+      T('Local deduction theorem', true, 'It follows from the deduction theorem, with one set of one term.', REF);
+    else {
+      const r = guard(() => localDed(A, D, cap, !!(cd.v && QV))) || { ok: null },
+        tuple = (S, f) => {
+          const l = S.map((c) => lab(A, f(c)));
+          return l.length === 1 ? l[0] : `(${l.join(', ')})`;
+        };
+      T(
+        'Local deduction theorem',
+        r.ok,
+        r.ok
+          ? r.one
+            ? 'One finite set of terms works for all Γ, φ and ψ.'
+            : `For all Γ, φ and ψ, one of the ${plural(r.sets.length, 'set')} below works.`
+          : r.ok === false
+            ? r.S
+              ? `${r.S.length === 1 ? 'In 𝔄' : `In the power of 𝔄 with ${r.S.length} factors`} take φ = ${tuple(r.S, (c) => (c / n) | 0)} and ψ = ${tuple(r.S, (c) => c % n)}. Every homomorphism to 𝔄 that sends φ to a designated element sends ψ to a designated element as well. But the terms t(x, y) that are designated ${r.S.length === 1 ? 'at this pair' : 'at all the pairs of coordinates'} are also designated at (${lab(A, (r.left / n) | 0)}, ${lab(A, r.left % n)}), where the first element is designated and the second is not. So no set of these terms expresses that φ entails ψ.`
+              : 'Every subdirectly irreducible member of V(𝔄) embeds in 𝔄 and V(𝔄) is congruence distributive. Then one set of terms would work for all Γ, φ and ψ, and there is none.'
+            : 'Undecided at this limit.',
+        REF,
+        { terms: r.sets ? r.sets.map((t, i) => `${r.sets.length > 1 ? `Set ${i + 1}: ` : ''}{${t.join(', ')}}`) : [] },
+      );
+    }
     // definability
     if (alg) {
       let r = null,
@@ -10893,6 +11134,45 @@ function engine() {
         ['Local Beth property', 'UAL 4.3.27'],
       ])
         T(a, null, '', b);
+    // how much can be added to the logic, and what its valid formulas and rules look like
+    {
+      const r = guard(() => postHallden(A, D, Ss, alg, cap)) || { post: { v: null }, hall: { v: null }, k: 0 },
+        { post, hall } = r;
+      add(
+        'Post complete',
+        post.v,
+        post.v === false
+          ? post.t
+            ? `φ below is not valid. It is valid in the subalgebra ${setL(A, post.s)}, which has an element that is not designated. So φ can be added without making every formula derivable.`
+            : `The subalgebra ${setL(A, post.s)} has an element that is not designated, and more formulas are valid in it than in 𝔄. They can be added without making every formula derivable.`
+          : post.v
+            ? post.none
+              ? 'Every proper subalgebra of 𝔄 has only designated elements. So a formula that is not valid can hold, under all substitutions, only in models that make every formula true.'
+              : 'Every subalgebra of 𝔄 with an element that is not designated has the same valid formulas as 𝔄. So a formula that is not valid can hold, under all substitutions, only in models that make every formula true.'
+            : 'Undecided at this limit.',
+        'Proof under “How the verdicts are reached”',
+        { terms: post.t ? ['φ = ' + post.t] : [] },
+      );
+      add(
+        'Halldén complete',
+        hall.v,
+        hall.v === 'na'
+          ? 'The property is about a disjunction, and 𝔄 has no binary operation ∨.'
+          : hall.v === false
+            ? 'φ ∨ ψ is valid for the formulas below. They have no variable in common, and neither of them is valid.'
+            : hall.v
+              ? hall.prime
+                ? 'When two values are not designated, their join ∨ is not designated either. So if φ and ψ both fail for some values of their variables, then φ ∨ ψ fails as well.'
+                : `All formulas in up to ${plural(r.k, 'variable')} were compared, and no more variables are needed.`
+              : 'Undecided at this limit.',
+        'Proof under “How the verdicts are reached”',
+        { terms: hall.t || [] },
+      );
+    }
+    if (alg) {
+      const r = guard(() => RUN.sc(A, { cap })) || { v: null, lines: ['Undecided at this limit.'] };
+      T('Structurally complete', r.v, r.lines[0], 'C. Bergman, 1991; proof under “How the verdicts are reached”');
+    } else T('Structurally complete', null, '', 'C. Bergman, 1991');
     // interpolation
     const consts = sg(A, []).length > 0,
       vtext = `with up to ${k} private variable${k > 1 ? 's' : ''} on each side and ${s} shared`;
@@ -10932,7 +11212,10 @@ function engine() {
     add('Interpolation for ⊨', ip, iw, 'UAL 4.4.15, 4.4.18', ix);
     let R = null,
       cn = null;
-    if (conn) {
+    if (mine) {
+      R = mine.map((v) => D[v]);
+      cn = '⇝';
+    } else if (conn) {
       if (conn === '∇') {
         if (dt && dt.ok) {
           R = dt.vec.map((v) => D[v]);
@@ -10956,7 +11239,7 @@ function engine() {
       if (g.fail) v = false;
       else if (isD && ip !== null) {
         v = ip;
-        w = `${cn} is a deduction term, so this is equivalent to interpolation for ⊨.`;
+        w = `${cn} is a deduction term here, so this is equivalent to interpolation for ⊨.`;
       }
       add(`Interpolation for ${cn}`, v, w, 'UAL 4.4.1; Exercise 4.4.16', g.fail ? { terms: g.fail } : {});
       const wk = v ? { c: 0, yes: 1 } : run({ mode: 'weak', R });

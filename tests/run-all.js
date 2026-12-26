@@ -18,6 +18,7 @@ const tests = [
   'suggestions.js',
   'affine.js',
   'glossary.js',
+  'local-deduction.js',
   'known-results.js',
   'links.js',
 ];

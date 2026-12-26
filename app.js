@@ -1294,8 +1294,8 @@
   const TOOLS = [
     [
       'Analyse the logic of 𝔄',
-      'Algebraizability, completeness, deduction theorem, Beth properties and interpolation.',
-      'semantics craig definability compact decidable hilbert designated',
+      'Algebraizability, completeness, deduction theorems, Beth properties and interpolation.',
+      'semantics post hallden halldén structural local craig definability compact decidable hilbert designated',
       go('s-logic', 'l-run'),
     ],
     [
@@ -2954,6 +2954,18 @@
         };
       ph('ask-q', h.eq + ', or amalgamation');
       ph('l-eq', h.des);
+      const imp = pref && !/^[A-Za-z]/.test(pref.name),
+        box = B.ops.find((o) => o.ar === 1 && o.name === '□');
+      ph(
+        'l-own',
+        imp
+          ? box
+            ? `□(x ${pref.name} y)`
+            : `x ${pref.name} (x ${pref.name} y)`
+          : bin.some((o) => o.name === '∨') && B.ops.some((o) => o.name === '¬')
+            ? '¬x ∨ y'
+            : '',
+      );
       ph('me-src', h.theory);
       ph('me-cond', h.cond);
       ph('me-t', `${h.cons}   or   ${h.quasi}`);
@@ -3050,14 +3062,31 @@
     condOn();
     if (!$('me-cw').hidden) $('me-cond').focus();
   };
-  $('l-run').onclick = () =>
+  $('l-run').onclick = () => {
+    const own = $('l-own').value.trim();
+    $('l-om').textContent = '';
+    if (own)
+      try {
+        const p = E.parseTerm(A(), own),
+          vars = (t) => (t.v !== undefined ? [t.v] : t.a.flatMap(vars));
+        if (p.rest) throw new Error(`Cannot read “${p.rest.slice(0, 8)}”.`);
+        const w = vars(p.t).find((v) => v !== 'x' && v !== 'y');
+        if (w) throw new Error(`Use only the variables x and y, not ${w}.`);
+      } catch (x) {
+        $('l-ip').open = true;
+        $('l-om').textContent = x.message;
+        $('l-own').focus();
+        return;
+      }
     runTask('logic', 'The logic of 𝔄', {
       D: des,
       conn: $('l-c').value,
+      ...(own ? { own } : {}),
       cap: cap(),
       k: +$('l-k').value,
       s: +$('l-s').value,
     });
+  };
 
   const needD = () => {
     if (A().n > 16 || !des.length || des.length === A().n) {
