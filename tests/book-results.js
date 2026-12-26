@@ -103,6 +103,7 @@ for (const [k, v] of [
   ['Kleene algebra K₃', false],
 ]) {
   const r = run('sc', k, { cap: 3000 });
+  ok(r.v === v, 'structural completeness ' + k + ' ' + r.v);
   console.log('SC', k, r.v, v === r.v ? '' : '<> ' + v, r.lines[0].slice(0, 120));
 }
 for (const k of [

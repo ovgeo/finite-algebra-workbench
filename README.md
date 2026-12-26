@@ -40,6 +40,8 @@ To run the tests you need [Node.js](https://nodejs.org/) 18 or later:
 node tests/run-all.js
 ```
 
+GitHub runs the same tests on every pull request and on every change to `main`. The results are under [Actions](https://github.com/ovgeo/finite-algebra-workbench/actions/workflows/tests.yml).
+
 | File | Contents |
 | --- | --- |
 | `engine.js` | algebras, congruences, terms, varieties, logic, examples |

@@ -30,6 +30,6 @@ for (const t of tests) {
     r.status === 0 && /(problems|bad) 0\b|\b0 problems/.test(r.stdout) && !/(problems|bad) [1-9]/.test(r.stdout);
   if (!ok) failed++;
   console.log(`${ok ? 'ok    ' : 'FAILED'}  ${t}  ${((Date.now() - start) / 1000).toFixed(1)} s`);
-  if (!ok) console.log((r.stdout + r.stderr).slice(-2000));
+  if (!ok) console.log(r.stdout + r.stderr);
 }
 process.exit(failed ? 1 : 0);

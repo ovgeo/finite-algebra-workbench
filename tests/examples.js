@@ -206,7 +206,6 @@ chk('Rock, paper, scissors', ['x·x=x', 'x·y=y·x'], [as]);
     }
   }
 }
-console.log(n, 'checks,', bad, 'problems');
 // known amalgamation results
 const V = (k) => {
   const r = E.run('vprofile', X[k], { cap: 20000 }).rows;
@@ -234,7 +233,12 @@ const AP = {
 let ok = 0;
 for (const [k, v] of Object.entries(AP)) {
   const r = V(k)['Amalgamation property'];
+  n++;
   if (r === v) ok++;
-  else console.log('AP differs', k, r);
+  else {
+    bad++;
+    console.log('AP differs', k, r);
+  }
 }
 console.log('AP agrees with the literature on', ok, 'of', Object.keys(AP).length);
+console.log(n, 'checks,', bad, 'problems');
