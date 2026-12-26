@@ -40,7 +40,14 @@ To run the tests you need [Node.js](https://nodejs.org/) 18 or later:
 node tests/run-all.js
 ```
 
-GitHub runs the same tests on every pull request and on every change to `main`. The results are under [Actions](https://github.com/ovgeo/finite-algebra-workbench/actions/workflows/tests.yml).
+`tests/page.js` tests the page itself in a browser: it uses every button and form and compares the answers with known ones. It needs Chrome and Playwright:
+
+```
+npm install --no-save playwright-core
+node tests/page.js
+```
+
+GitHub runs all these tests on every pull request and on every change to `main`, and publishes the page only when they pass. The results are under [Actions](https://github.com/ovgeo/finite-algebra-workbench/actions/workflows/tests.yml).
 
 | File | Contents |
 | --- | --- |
@@ -52,7 +59,7 @@ GitHub runs the same tests on every pull request and on every change to `main`. 
 | `link.js` | links to results |
 | `known.js` | published results to compare with |
 | `app.js`, `index.html` | the page |
-| `tests/` | known counts, results from the literature, comparisons between independent methods |
+| `tests/` | known counts, results from the literature, comparisons between independent methods, the page in a browser |
 
 ## Citing it
 
