@@ -3,7 +3,7 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "Finite algebra workbench"
 abstract: "A calculator for universal algebra and algebraic logic that works with finite algebras of any signature in the browser."
-version: 1.4.1
+version: 1.4.2
 date-released: 2026-12-26
 license: MIT
 url: "https://ovgeo.github.io/finite-algebra-workbench/"
