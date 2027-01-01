@@ -407,6 +407,49 @@ const tests = {
     // (1, 2) has order 6 in the square
     await result(p, /^Subalgebra of 𝔄.*6 elements/);
   },
+  async 'free algebras with defining relations'(p) {
+    await p.click('#g-ex');
+    await p.click('#x-g [data-g="Groups, rings"]');
+    await p.locator('#x-l button', { hasText: /^D4/ }).first().click();
+    await current(p, /^D₄ \(8\)$/);
+    await p.fill('#ask-q', 'defining relations');
+    await p.press('#ask-q', 'Enter');
+    await until(
+      () => p.evaluate(() => document.activeElement.id),
+      (v) => v === 'fr-s',
+      'the form is open',
+    );
+    await p.fill('#fr-s', 'x = r');
+    await p.click('#fr-form .go');
+    await shows(p, '#fr-msg', /only the generators x, y/);
+    await p.fill('#fr-s', 'x \\cdot x = y \\cdot y\nx·y·x = y');
+    await p.click('#fr-form .go');
+    // the quaternion group is in V(D₄) and not in SP(D₄)
+    await result(p, /28 of the 64 .*with 4 and 8 elements.*For SP\(𝔄\): 4 elements.*For V\(𝔄\): 8 elements/);
+    await p.locator('#g-res [data-x=link]').first().click();
+    const link = await p.locator('#g-res .lk input').first().inputValue(),
+      q = await p.browser.newContext().then((c) => c.newPage());
+    await q.goto(link);
+    await result(q, /28 of the 64 .*with 4 and 8 elements/);
+    await q.context().close();
+    await p.reload();
+    await result(p, /with 4 and 8 elements/);
+    await p.locator('#g-res [data-row="1"] summary').click();
+    await p.locator('#g-res [data-row="1"] [data-x=open]').click();
+    await current(p, /^F\(x, y\) D₄ with relations, for V \(8\)$/);
+    await p.fill('#ask-q', 'Free algebra on k generators');
+    await p.press('#ask-q', 'Enter');
+    await result(p, /^Free algebra on 2 generators in V\(𝔄\) .*32 elements/);
+    await pick(p, 'N₅');
+    await p.locator('#g-res [data-x=rel]').first().click();
+    await current(p, /^F\(x, y\) D₄ with relations, for V \(8\)$/);
+    await value(p, '#fr-k', /^2$/);
+    await pick(p, 'N₅');
+    await p.selectOption('#fr-k', { label: 'x, y, z' });
+    await p.fill('#fr-s', 'x ≤ y');
+    await p.click('#fr-form .go');
+    await result(p, /65 of the 125 .*The algebra has 9 elements.*the same algebra/);
+  },
   async 'every published result, checked on the page'(p) {
     await unfold(p, 'f-known');
     await p.click('#kn-all');

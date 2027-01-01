@@ -130,10 +130,26 @@ const GLOSSARY = (() => {
     [
       'free',
       'Free algebra',
-      'The free algebra of V(𝔄) on k generators consists of the terms in k variables, where two terms count as equal when they have the same values in 𝔄. Any choice of values for the generators in an algebra of V(𝔄) extends to exactly one homomorphism.',
+      'The free algebra of V(𝔄) on k generators consists of the terms in k variables, where two terms count as equal when they have the same values in 𝔄. It is a quotient of the absolutely free algebra on k generators. Any choice of values for the generators in an algebra of V(𝔄) extends to exactly one homomorphism. {𝔄}, SP(𝔄) and V(𝔄) all have the same free algebras.',
       'The free Boolean algebra on 2 generators has 16 elements.',
-      BS + 'II 10.5, 10.9 and 10.10',
+      BS + 'II 10.5, 10.9 and 10.10; ' + UAL + '2.5.3 and 2.5.9',
       'free algebras?',
+    ],
+    [
+      'absfree',
+      'Absolutely free algebra',
+      'The algebra of all terms over a set X of variables, also called the term algebra. Two terms are equal in it only when they are the same expression. An operation f takes the terms t₁, …, tₙ to the term f(t₁,…,tₙ). Every map from X to an algebra of the same type extends to exactly one homomorphism.',
+      'Take one binary operation · and X = {x}. In the absolutely free algebra x·(x·x) and (x·x)·x are different elements. In the free semigroup on x they are equal.',
+      UAL + '2.4.1 and 2.4.3; ' + BS + 'II 10.4 and 10.8',
+      'absolutely free(?: algebras?)?|term algebras?',
+    ],
+    [
+      'relfree',
+      'Free algebra with defining relations',
+      'Given are an algebra 𝔄, a set X of generators and a set S of equations between terms over X. The algebra consists of the terms over X. Two terms count as equal in it when they have the same value under every map from X to 𝔄 that makes all equations in S true. The equations in S have to hold for the generators, not for all elements. The maps from X to 𝔄 that extend to homomorphisms are exactly those that make S true, and each has only one extension. {𝔄} and SP(𝔄) give the same algebra. V(𝔄) can give a larger one, because in an algebra of V(𝔄) more maps can make S true.',
+      'Let 𝔄 be the group D₄ of symmetries of a square, X = {x, y}, and S the equations x·x = y·y and x·y·x = y. For SP(𝔄) the algebra has 4 elements. For V(𝔄) it is the quaternion group Q₈, which has 8 elements and is not in SP(𝔄).',
+      UAL + '2.5.10',
+      'free algebras? (?:of \\S+ )?with (?:or without )?(?:defining )?relations|defining relations|conditionally free(?: algebras?)?',
     ],
     [
       'term',

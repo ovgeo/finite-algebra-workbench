@@ -1365,6 +1365,12 @@
       go('s-theory', 'h-rel'),
     ],
     [
+      'Free algebra with defining relations',
+      'The terms in some generators, where equations such as x∧y = x hold for these generators.',
+      'finitely presented presentation conditionally free generators quotient equations',
+      go('s-rel', 'fr-s'),
+    ],
+    [
       'Search all small algebras',
       'Finds all algebras of a given kind and size with the equations and properties you set.',
       'modal boolean algebra with operators s4 cylindric mace4 enumerate find example counterexample',
@@ -1795,15 +1801,15 @@
             (c.r && c.r.vars && c.r.lat ? varsH(c) : '') +
             (c.r && c.r.mean ? meanH(c) : '') +
             (c.rows ? `<div class="rows">${c.rows.map((r, i) => rowH(r, i, c)).join('')}</div>` : '') +
-            (c.r ? terms(c.r) + proofH(c) + btns(c.r) + more(c.r) : '') +
+            (c.r ? terms(c.r) + proofH(c) + btns(c.r) + more(c.r, c) : '') +
             '</article>',
         )
         .join('') ||
       '<p class="sm">Results appear here. Tap a word with a dotted line under it to see its definition.</p>';
   }
-  const more = (r) =>
-    r.atoms || r.laws || r.back || (r.mean && r.alg)
-      ? `<div class="row">${r.back ? '<button data-x="fwd">Work out the algebras of Γ</button>' : ''}${r.mean && r.alg ? '<button data-x="back">Go back from this algebra to a theory</button>' : ''}${r.atoms ? '<button data-x="atoms">Edit the atoms</button>' : ''}${r.laws ? '<button data-x="ax">Use as axioms</button>' : ''}</div>`
+  const more = (r, c) =>
+    r.atoms || r.laws || r.back || (r.mean && r.alg) || (r.gens && c.q)
+      ? `<div class="row">${r.gens && c.q ? '<button data-x="rel">Add defining relations</button>' : ''}${r.back ? '<button data-x="fwd">Work out the algebras of Γ</button>' : ''}${r.mean && r.alg ? '<button data-x="back">Go back from this algebra to a theory</button>' : ''}${r.atoms ? '<button data-x="atoms">Edit the atoms</button>' : ''}${r.laws ? '<button data-x="ax">Use as axioms</button>' : ''}</div>`
       : '';
   const chainH = (m) =>
     `<div class="ch"><span>${esc(m.T[0])}</span>${m.by.map((b, i) => `<span>= ${esc(m.T[i + 1])}</span><i>${esc(b)}</i>`).join('')}</div>`;
@@ -1871,6 +1877,7 @@
       if (c.r.rows) {
         c.rows = c.r.rows;
         delete c.r.rows;
+        if (c.r.open) c.open = new Set(c.rows.keys());
       }
     } catch (e) {
       c.err = e.message === 'stopped' ? 'Stopped.' : e.message;
@@ -2008,6 +2015,12 @@
           { D: p.D, k: Math.max(1, c.r.back.k), src: c.r.back.src, mode: 'all', cond: '', cap: p.cap },
           B,
         );
+      return;
+    }
+    if (x === 'rel') {
+      use(c.q.A);
+      $('fr-k').value = c.r.gens;
+      go('s-rel', 'fr-s')();
       return;
     }
     if (x === 'stop') {
@@ -2262,6 +2275,19 @@
       if (!vals.length) throw new Error('Give at least one value.');
       m.textContent = '';
       runTask('hom', 'Homomorphism', { B: pure(D), vals });
+    } catch (x) {
+      m.textContent = x.message;
+    }
+  };
+  $('fr-form').onsubmit = (e) => {
+    e.preventDefault();
+    const m = $('fr-msg'),
+      k = +$('fr-k').value,
+      src = E.detex($('fr-s').value).trim();
+    try {
+      E.relations(A(), src, E.genNames(A(), k));
+      m.textContent = '';
+      runTask('freeRel', 'Free algebra with defining relations', { k, src, cap: cap() });
     } catch (x) {
       m.textContent = x.message;
     }
@@ -2967,11 +2993,15 @@
             : '',
       );
       ph('me-src', h.theory);
+      ph('fr-s', h.rel);
       ph('me-cond', h.cond);
       ph('me-t', `${h.cons}   or   ${h.quasi}`);
       $('l-eg').textContent = h.cons;
       [...$('me-k').options].forEach((o, i) => {
         o.textContent = at.slice(0, i + 1).join(', ');
+      });
+      [...$('fr-k').options].forEach((o, i) => {
+        o.textContent = E.genNames(B, i + 1).join(', ');
       });
     }
     $('l-c').value = [...$('l-c').options].some((o) => o.value === was) && was !== '∇' ? was : pref ? pref.name : '∇';
@@ -4016,7 +4046,7 @@
                       .map((r) =>
                         r.h
                           ? `\\item[] \\textbf{${texT(r.h)}}`
-                          : `\\item[{${texT(r.title)}: ${v(r.v)}}] ${(r.lines || []).map(texT).join(' ')}${(
+                          : `\\item[{${texT(r.title)}${v(r.v) ? ': ' + v(r.v) : ''}}] ${(r.lines || []).map(texT).join(' ')}${(
                               r.terms || []
                             )
                               .slice(0, 6)
@@ -4107,6 +4137,17 @@
       b.textContent = 'Copy';
     }, 2500);
   }
+  // makes B the algebra 𝔄, and adds it to the list only when it is not there
+  const use = (B) => {
+    const b = LK.body(B),
+      i = lib.findIndex((D) => LK.body(D) === b);
+    if (i < 0) open(B);
+    else if (i !== cur) {
+      cur = i;
+      unlink();
+      reset();
+    }
+  };
   const keyOf = (q) =>
     q.ax !== undefined
       ? JSON.stringify([q.ax, q.goal ?? null, q.rel ?? null])
@@ -4145,13 +4186,7 @@
         else $(q.goal !== undefined ? 'h-form' : 'p-form').requestSubmit();
         return true;
       }
-      const b = LK.body(q.A),
-        i = lib.findIndex((B) => LK.body(B) === b);
-      if (i < 0) open(q.A);
-      else if (i !== cur) {
-        cur = i;
-        reset();
-      }
+      use(q.A);
       if (q.i && !q.t) {
         const k = LQ.find((x) => x[0] === q.i)[2],
           std =
