@@ -5,6 +5,7 @@ const tests = [
   'known-counts.js',
   'prover.js',
   'constructions.js',
+  'relations.js',
   'book-results.js',
   'examples.js',
   'notation.js',

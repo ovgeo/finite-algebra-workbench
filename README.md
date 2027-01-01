@@ -10,7 +10,7 @@ You enter an algebra 𝔄 by its operation tables, by formulas, from atoms or re
 
 - **Structure:** subalgebras, congruences with tame congruence types, commutators, decompositions, homomorphisms, and the extension of given values to a homomorphism.
 - **Terms and Maltsev conditions:** Maltsev, majority, Pixley, near-unanimity, edge, Taylor and other terms, congruence distributivity, modularity, semidistributivity and n-permutability.
-- **The variety V(𝔄):** subdirectly irreducible members, lattice of subvarieties, free algebras, congruence extension, amalgamation, surjective epimorphisms and more.
+- **The variety V(𝔄):** subdirectly irreducible members, lattice of subvarieties, free algebras with or without defining relations, congruence extension, amalgamation, surjective epimorphisms and more.
 - **The logic of 𝔄:** algebraizability, deduction theorem, Beth properties, interpolation, admissible rules. Classical, modal, intuitionistic, inquisitive, many-valued, two-variable and arrow logics are ready to start from.
 - **Theories:** the meaning algebras of the models and the Lindenbaum algebra of a theory, with the lattice of theories above it. In the other direction, axioms for a theory whose Lindenbaum algebra is a given algebra, and translations between consequences and quasi-equations.
 - **Boolean algebras with new operations:** you give values, formulas and conditions, such as f(a) = b, x ≤ y ⇒ f(x) ≤ f(y) or “f is a closure operator”. The page finds every way to fill in the rest, or names the conditions that exclude each other. It also says which conditions carry over to V(𝔄).
